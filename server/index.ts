@@ -17,7 +17,7 @@ if (key && env.FEED !== 'mock') groups.push({ id: 'td', kind: 'live', symbols: l
 if (env.SIM !== '0') groups.push({ id: 'sim', kind: 'simulated', symbols: ['SIM:BTC/USD', 'SIM:EUR/USD', 'SIM:AAPL'], feed: new MockFeed({ symbols: [{ symbol: 'SIM:BTC/USD', start: 91000, vol: 1 }, { symbol: 'SIM:EUR/USD', start: 1.0825, vol: 0.12 }, { symbol: 'SIM:AAPL', start: 248.5, vol: 0.4 }] }) });
 
 const hub = new Hub(groups, log);
-const app = createApp({ hub, staticRoot: fileURLToPath(new URL('../client', import.meta.url)), writeToken: env.API_WRITE_TOKEN?.trim() || undefined, log });
+const app = createApp({ hub, staticRoot: fileURLToPath(new URL('../client', import.meta.url)), writeToken: env.API_WRITE_TOKEN?.trim() || undefined, log, health: () => ({ liveFeedConfigured: groups.some((g) => g.kind === 'live'), keyPresent: !!key, feedForcedToMock: env.FEED === 'mock', simulated: groups.some((g) => g.kind === 'simulated'), writesEnabled: !!env.API_WRITE_TOKEN?.trim() }) });
 hub.start();
 app.listen(PORT, HOST).then((p) => log(`listening on ${HOST}:${p}; feeds: ${groups.map((g) => `${g.id}(${g.symbols.length})`).join(', ') || 'none'}; writes ${env.API_WRITE_TOKEN ? 'enabled' : 'disabled'}`));
 
