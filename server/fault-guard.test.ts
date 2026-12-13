@@ -8,6 +8,7 @@ let app: App, base: string;
 beforeAll(async () => {
   const inj = new FaultInjector(new MockFeed({ symbols: [{ symbol: 'X/USD', start: 100 }], tickMs: 50 }));
   const hub = new Hub([{ id: 'live', kind: 'live', symbols: ['X/USD'], feed: inj, faults: inj }]);
+  hub.faultMinGapMs = 0;
   app = createApp({ hub, staticRoot: '/nonexistent', debugFaults: true }); hub.start(); base = `http://127.0.0.1:${await app.listen(0, '127.0.0.1')}`;
 });
 afterAll(async () => { await app.close(); });

@@ -8,6 +8,7 @@ let app: App, hub: Hub, base: string;
 beforeAll(async () => {
   const inj = new FaultInjector(new MockFeed({ symbols: [{ symbol: 'X/USD', start: 100 }], tickMs: 50 }));
   hub = new Hub([{ id: 'live', kind: 'live', symbols: ['X/USD'], feed: inj, faults: inj }]);
+  hub.faultMinGapMs = 0; hub.faultBudget = 1000; // these tests exercise the faults themselves; the cooldown and budget have their own test file
   app = createApp({ hub, staticRoot: '/nonexistent', debugFaults: true }); hub.start(); base = `http://127.0.0.1:${await app.listen(0, '127.0.0.1')}`;
 });
 afterAll(async () => { await app.close(); });
@@ -28,7 +29,7 @@ describe('POST /api/debug/fault: faults are injected on the relayed stream and v
   it('drop connection: feed goes reconnecting, then comes back and a reconnect window is recorded', async () => {
     await fault({ action: 'drop', symbol: 'X/USD', ms: 300 }); await wait(100);
     expect((await integrity()).feed_state).toBe('reconnecting');
-    await wait(700); const i = await integrity(); expect(i.reconnects).toBeGreaterThanOrEqual(1); expect(i.reconnect_windows.length).toBeGreaterThanOrEqual(1);
+    await wait(1100); const i = await integrity(); expect(i.reconnects).toBeGreaterThanOrEqual(1); expect(i.reconnect_windows.length).toBeGreaterThanOrEqual(1);
   });
   it('rejects unknown actions and symbols, and is rate limited', async () => {
     expect((await fault({ action: 'explode', symbol: 'X/USD' })).body.error.field).toBe('action');

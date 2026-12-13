@@ -32,6 +32,10 @@ export class Hub {
   readonly events: EventBus;
   /** Fault injection guard: a drop or skip silences the stream for everyone, so only one may run at a time. */
   faultBusyUntil = 0; faultBusyWhat = '';
+  /** A drop or skip keeps the guard closed for at least this long, however short it was asked to be (each drop costs REST credits to backfill). */
+  faultMinGapMs = 10_000;
+  /** At most this many drops or skips per 10 minutes across ALL clients (shared vendor credits do not care how many IPs ask). */
+  faultBudget = 6; faultStarts: number[] = [];
   private sweeper: ReturnType<typeof setInterval> | null = null;
   private loaded = new Map<string, Promise<void>>();
   private windowStart = new Map<string, number>();

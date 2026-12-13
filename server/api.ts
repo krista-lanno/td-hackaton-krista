@@ -13,7 +13,7 @@ import type { SeriesStore } from '../core/series';
 import type { Provenance } from '../core/types';
 import { staleMsFor } from '../core/integrity';
 
-export interface ApiCtx { hub: Hub; writeToken?: string; now: () => number; debugFaults?: boolean }
+export interface ApiCtx { hub: Hub; writeToken?: string; now: () => number; debugFaults?: boolean; /** Reverse proxies in front of this server (Railway = 1). X-Forwarded-For is only believed from the right, never the client-controlled left. */ trustProxyHops?: number }
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS', 'access-control-max-age': '600' };
 const send = (res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) => {
@@ -28,6 +28,12 @@ function limited(ip: string, write: boolean, now: number): number {
   const key = `${ip}|${write ? 'w' : 'r'}`; let h = hits.get(key);
   if (!h || now > h.reset) { h = { n: 0, reset: now + 60_000 }; hits.set(key, h); if (hits.size > 5000) for (const [k, v] of hits) if (now > v.reset) hits.delete(k); }
   return ++h.n > (write ? 30 : 240) ? Math.ceil((h.reset - now) / 1000) : 0;
+}
+/** The address a trusted proxy appended is the LAST hop it saw; everything left of it is whatever the client claimed. */
+function clientIp(req: IncomingMessage, hops: number): string {
+  const xff = String(req.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (hops > 0 && xff.length >= hops) return xff[xff.length - hops];
+  return req.socket.remoteAddress ?? '';
 }
 const digest = (s: string) => createHash('sha256').update(s).digest();
 const authorized = (req: IncomingMessage, token: string): boolean => { const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? ''); return !!m && timingSafeEqual(digest(m[1]), digest(token)); };
@@ -66,7 +72,7 @@ const integrityText = (i: ReturnType<typeof integritySummary>) =>
   `Feed ${i.feed_state}${i.last_tick_age_seconds !== null ? ` (last tick ${i.last_tick_age_seconds}s ago)` : ''}; ${i.missing_gap_count} missing gap(s), ${i.closure_gap_count} market closure(s), ${i.duplicates_dropped} duplicate(s) dropped, ${i.out_of_order} out-of-order, ${i.late_patches} late patch(es), ${i.reconnects} reconnect(s).`;
 
 const FAULT_LIMIT = new Map<string, { n: number; reset: number }>();
-const faultLimited = (ip: string, now: number): boolean => { let h = FAULT_LIMIT.get(ip); if (!h || now > h.reset) { h = { n: 0, reset: now + 60_000 }; FAULT_LIMIT.set(ip, h); } return ++h.n > 12; };
+const faultLimited = (ip: string, now: number): boolean => { let h = FAULT_LIMIT.get(ip); if (!h || now > h.reset) { h = { n: 0, reset: now + 60_000 }; FAULT_LIMIT.set(ip, h); if (FAULT_LIMIT.size > 1000) for (const [k, v] of FAULT_LIMIT) if (now > v.reset) FAULT_LIMIT.delete(k); } return ++h.n > 12; };
 const FAULTS = ['drop', 'duplicate', 'out_of_order', 'late_patch', 'skip', 'burst'] as const;
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, ctx: ApiCtx): Promise<boolean> {
@@ -75,7 +81,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
   if (!isApi) return false;
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); res.end(); return true; }
   const now = ctx.now(), write = req.method !== 'GET' && req.method !== 'HEAD';
-  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+  const ip = clientIp(req, ctx.trustProxyHops ?? 1);
   const wait = limited(ip, write, now);
   if (wait) { fail(res, 429, 'rate_limited', `Too many requests, retry in ${wait}s`, undefined, { 'retry-after': String(wait) }); return true; }
   const { hub } = ctx, q = url.searchParams, base = baseUrlOf(req);
@@ -120,12 +126,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
     const f = g.faults, tfMs = TF_MS[(TIMEFRAMES.includes(body.timeframe as Timeframe) ? body.timeframe : '1m') as Timeframe], last = hub.lastTick.get(symbol);
     const ms = Math.min(Math.max(Number(body.ms) || 0, 0), 180_000); let detail = '';
     if ((action === 'drop' || action === 'skip') && now < hub.faultBusyUntil) { const left = Math.ceil((hub.faultBusyUntil - now) / 1000); fail(res, 429, 'fault_in_progress', `A ${hub.faultBusyWhat} is already running on the shared stream (about ${left} s left). One at a time, so nobody's demo is frozen twice.`, undefined, { 'retry-after': String(left) }); return true; }
+    if (action === 'drop' || action === 'skip') {
+      hub.faultStarts = hub.faultStarts.filter((t) => now - t < 600_000);
+      if (hub.faultStarts.length >= hub.faultBudget) { const left = Math.ceil((600_000 - (now - hub.faultStarts[0])) / 1000); fail(res, 429, 'fault_budget', `Drops and skips are limited to ${hub.faultBudget} per 10 minutes for everyone together (each one costs vendor REST credits to backfill). Try again in about ${left} s.`, undefined, { 'retry-after': String(left) }); return true; }
+      hub.faultStarts.push(now);
+    }
     switch (action) {
-      case 'drop': { const d = Math.min(ms || 4000, 15_000); f.dropConnection(d); hub.faultBusyUntil = now + d; hub.faultBusyWhat = 'connection drop'; detail = `connection dropped for ${d} ms, REST backfill follows on reconnect`; break; }
+      case 'drop': { const d = Math.min(Math.max(ms || 4000, 1000), 15_000); f.dropConnection(d); hub.faultBusyUntil = now + Math.max(d, hub.faultMinGapMs); hub.faultBusyWhat = 'connection drop'; detail = `connection dropped for ${d} ms, REST backfill follows on reconnect`; break; }
       case 'duplicate': f.duplicateBurst(12); detail = 'last 12 ticks re-delivered'; break;
       case 'out_of_order': f.outOfOrderBurst(6); detail = 'next 6 ticks will arrive reversed'; break;
       case 'late_patch': { if (!last) { fail(res, 409, 'no_data', 'No tick seen yet for this symbol'); return true; } f.latePatch(symbol, +(last.price * 1.0006).toPrecision(8), 3 * 60_000); detail = 'a tick stamped 3 minutes ago was delivered'; break; }
-      case 'skip': { const d = Math.min(ms || tfMs * 2 + 5000, 180_000); f.skipInterval(d); hub.faultBusyUntil = now + d; hub.faultBusyWhat = 'skipped interval'; detail = `delivery silently stopped for ${d} ms (no reconnect, no backfill)`; break; }
+      case 'skip': { const d = Math.min(Math.max(ms || tfMs * 2 + 5000, 1000), 180_000); f.skipInterval(d); hub.faultBusyUntil = now + Math.max(d, hub.faultMinGapMs); hub.faultBusyWhat = 'skipped interval'; detail = `delivery silently stopped for ${d} ms (no reconnect, no backfill)`; break; }
       case 'burst': f.burst(50, 3); detail = 'message rate x50 for 3 s'; break;
     }
     ctx.hub.noteFault?.(symbol, action, detail);
