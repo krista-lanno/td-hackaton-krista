@@ -20,8 +20,16 @@
       <label class="visually-hidden" for="symbol-picker">Symbol</label>
       <select id="symbol-picker" class="control"></select>
       <div class="segmented" id="tf" role="group" aria-label="Timeframe"><i class="thumb" aria-hidden="true"></i></div>
+      <button class="control" id="agent-view" type="button" title="What an AI agent reads for this chart (opens JSON in a new tab)">Agent view</button>
+      <button class="control" id="explain-btn" type="button" aria-controls="explain">Explain</button>
+      <button class="control" type="button" popovertarget="help" aria-haspopup="dialog">Help</button>
       <button class="control icon" id="theme" type="button"></button>
     </div>
+    <section class="explain" id="explain" hidden aria-label="Chart explanation">
+      <p class="explain-text" id="explain-text" role="status" aria-live="polite"></p>
+      <span class="explain-tag" id="explain-tag" hidden>AI generated</span>
+      <button class="control icon" id="explain-close" type="button" aria-label="Close explanation">&times;</button>
+    </section>
   </header>
   <main class="stage" id="stage"><div class="frame" id="frame"><div class="chart" id="chart"></div></div></main>
   <aside class="harness" id="harness" hidden aria-label="Fault injection">
@@ -35,8 +43,31 @@
     <button type="button" data-fault="tf">Next timeframe</button>
     <button type="button" data-fault="resize">Resize</button>
     <button type="button" data-fault="mobile" aria-pressed="false">Mobile viewport</button>
+    <span class="harness-title" id="api-title">API pages</span>
+    <button type="button" data-api="/api/symbols">/api/symbols</button>
+    <button type="button" data-api="/api/candles" data-q>/api/candles</button>
+    <button type="button" data-api="/api/stats" data-q>/api/stats</button>
+    <button type="button" data-api="/api/integrity" data-q>/api/integrity</button>
+    <button type="button" data-api="/api/view">/api/view</button>
+    <button type="button" data-api="/api/agent/chart" data-q>/api/agent/chart</button>
     <span class="harness-note" id="harness-note" role="status" aria-live="polite"></span>
   </aside>
+</div>
+<div class="help" id="help" popover role="dialog" aria-labelledby="help-title">
+  <h2 id="help-title">Using the chart</h2>
+  <dl>
+    <dt>Zoom</dt><dd>Scroll wheel or pinch zooms around the cursor. <kbd>+</kbd> and <kbd>&minus;</kbd> (or <kbd>&uarr;</kbd> <kbd>&darr;</kbd>) work too.</dd>
+    <dt>Pan</dt><dd>Drag left or right, or <kbd>Shift</kbd> + scroll, or <kbd>&larr;</kbd> <kbd>&rarr;</kbd> (add <kbd>Shift</kbd> for bigger steps).</dd>
+    <dt>Measure</dt><dd><kbd>Shift</kbd> + click + drag between two points (touch: press and hold, then drag). It shows the % change, bars and duration. <b>Save measure</b> keeps it and agents can see it, <b>Clear</b> or <kbd>Esc</kbd> drops it.</dd>
+    <dt>Crosshair</dt><dd>Hover over the chart (touch: press and hold).</dd>
+    <dt>Reset view</dt><dd>Double-click or double-tap, or <kbd>0</kbd>.</dd>
+    <dt>Jump to live</dt><dd><kbd>End</kbd></dd>
+    <dt>Timeframe</dt><dd><kbd>1</kbd> to <kbd>5</kbd></dd>
+    <dt>Explain</dt><dd>A short plain-language read of the chart. It only runs when you click.</dd>
+    <dt>Agent view</dt><dd>The JSON snapshot an AI agent reads for this chart, in a new tab.</dd>
+  </dl>
+  <p class="help-note">Keyboard keys work while the chart is focused: click it first.</p>
+  <button class="control" type="button" popovertarget="help" popovertargetaction="hide">Close</button>
 </div>
 <script type="module" src="/demo/main.ts"></script>
 </body>

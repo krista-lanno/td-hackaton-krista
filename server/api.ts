@@ -12,8 +12,11 @@ import type { Engine } from '../core/engine';
 import type { SeriesStore } from '../core/series';
 import type { Provenance } from '../core/types';
 import { staleMsFor } from '../core/integrity';
+import { buildSnapshot } from './snapshot';
+import { createExplainer, type Explainer } from './explain';
 
-export interface ApiCtx { hub: Hub; writeToken?: string; now: () => number; debugFaults?: boolean; /** Reverse proxies in front of this server (Railway = 1). X-Forwarded-For is only believed from the right, never the client-controlled left. */ trustProxyHops?: number }
+export interface ApiCtx { hub: Hub; writeToken?: string; now: () => number; debugFaults?: boolean; /** Reverse proxies in front of this server (Railway = 1). X-Forwarded-For is only believed from the right, never the client-controlled left. */ trustProxyHops?: number; /** Gemini explainer. Defaults to one without a key, which answers with the template summary. */ explainer?: Explainer }
+const noKeyExplainer = createExplainer();
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS', 'access-control-max-age': '600' };
 const send = (res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) => {
@@ -217,6 +220,28 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
       summary: `${e.symbol} ${tf}: ${formatPct(st.changePct)} over the last ${st.bars} bars (${formatDuration(st.toT - st.fromT + s.tfMs)}), range ${st.low} to ${st.high}, trend ${st.trend}, volatility ${r4(st.volatilityPct)}% per bar. ${integrityText(integ)}`,
     });
     return true;
+  }
+
+  if (req.method === 'GET' && path === '/api/agent/chart') {
+    const e = symbolOf(); if (!e) return true; const tf = tfOf(); if (!tf) return true;
+    if (!(await load(e, tf))) return true;
+    const snap = buildSnapshot(e.stores[tf], e.symbol, tf, now);
+    if (!snap) { fail(res, 404, 'no_data', `No ${tf} data for ${e.symbol} yet`); return true; }
+    send(res, 200, snap); return true;
+  }
+
+  // Plain-language explanation of that snapshot. Gemini runs on the server only; any failure ends in the template summary, never an error.
+  if (req.method === 'POST' && path === '/api/explain') {
+    let body: Record<string, unknown> | null;
+    try { body = (await readBody(req)) as Record<string, unknown> | null; } catch (err) { const c = (err as { code?: string }).code; fail(res, c === 'payload_too_large' ? 413 : 400, c ?? 'invalid_json', (err as Error).message); return true; }
+    const symbol = typeof body?.symbol === 'string' ? body.symbol : '', tf = (body?.interval ?? body?.timeframe) as Timeframe;
+    const e = hub.engines.get(symbol);
+    if (!e) { fail(res, 404, 'unknown_symbol', `Unknown symbol. Available: ${[...hub.engines.keys()].join(', ')}`, 'symbol'); return true; }
+    if (!TIMEFRAMES.includes(tf)) { fail(res, 400, 'invalid_parameter', `interval must be one of ${TIMEFRAMES.join(', ')}`, 'interval'); return true; }
+    if (!(await load(e, tf))) return true;
+    const r = await (ctx.explainer ?? noKeyExplainer).explain(`${symbol}|${tf}`, () => buildSnapshot(e.stores[tf], symbol, tf, now));
+    if (!r) { fail(res, 404, 'no_data', `No ${tf} data for ${symbol} yet`); return true; }
+    send(res, 200, r); return true;
   }
 
   if (req.method === 'GET' && path === '/api/integrity') {

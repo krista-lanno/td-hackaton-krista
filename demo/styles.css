@@ -36,7 +36,7 @@ select.control:hover { box-shadow: inset 0 0 0 1px var(--text); }
 .harness button { font-size: 12px; min-height: 44px; }
 .harness button[aria-pressed="true"] { background: var(--accent); color: var(--accentText); box-shadow: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (max-width: 640px) { .app { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); padding-top: max(18px, env(safe-area-inset-top)); } .price { font-size: 34px; } .toolbar { width: 100%; } .segmented { flex: 1; } .segmented button { padding: 0; min-width: 0; } select.control { flex: 1 1 100%; max-width: none; } }
+@media (max-width: 640px) { .app { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); padding-top: max(18px, env(safe-area-inset-top)); } .price { font-size: 34px; } .toolbar { width: 100%; } .segmented { flex: 1 1 100%; } .segmented button { padding: 0; min-width: 0; } select.control { flex: 1 1 100%; max-width: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 .harness-note { font-size: 13px; color: var(--text, inherit); flex: 1 1 100%; min-height: 18px; font-variant-numeric: tabular-nums; }
@@ -55,3 +55,21 @@ select.control:hover { box-shadow: inset 0 0 0 1px var(--text); }
 .prove-min { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--border); font-size: 16px; padding: 0; } .prove-btn:disabled { opacity: .6; cursor: progress; }
 .prove-verdict { margin: var(--s2) 0; font: 600 12px var(--font); } .prove-verdict.pass { color: var(--up); } .prove-verdict.fail { color: var(--warn); }
 .prove.collapsed .prove-body { display: none; }
+
+/* Explain card (inside the header so it never covers the chart's own legend or status pill) and Help popover */
+.control:disabled { opacity: .55; cursor: progress; }
+.explain { flex: 1 1 100%; display: flex; align-items: center; gap: var(--s3); max-width: 760px; padding: var(--s1) var(--s1) var(--s1) var(--s4); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--border); }
+.explain[hidden] { display: none; } /* display:flex above beats the UA [hidden] rule */
+.explain-text { flex: 1; margin: 0; padding: var(--s2) 0; font: 400 14px/1.45 var(--font); }
+.explain[aria-busy="true"] .explain-text { color: var(--muted); }
+.explain-tag { flex: none; padding: 3px var(--s2); border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); font: 500 11px/1.2 var(--font); white-space: nowrap; }
+.explain-tag[hidden] { display: none; }
+.help { width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: var(--s4); border: 0; border-radius: var(--radius); background: var(--bg); color: var(--text); box-shadow: 0 0 0 1px var(--border), 0 12px 40px rgb(0 0 0 / .35); }
+.help::backdrop { background: rgb(0 0 0 / .4); }
+.help h2 { margin: 0 0 var(--s3); font: 600 15px var(--font); }
+.help dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0 0 var(--s3); }
+.help dt { font-weight: 500; } .help dd { margin: 0; color: var(--muted); }
+.help kbd { padding: 1px 6px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); color: var(--text); font: 500 12px var(--mono); }
+.help b { color: var(--text); font-weight: 500; }
+.help-note { margin: 0 0 var(--s3); color: var(--muted); font-size: 13px; }
+@media (max-width: 480px) { .help dl { grid-template-columns: 1fr; gap: 2px; } .help dd { margin-bottom: var(--s2); } }

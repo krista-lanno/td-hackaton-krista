@@ -26,6 +26,14 @@ describe('http', () => {
     expect(c.body.candles[0].provenance).toMatchObject({ source: expect.stringMatching(/history|live|backfill/), confidence: expect.stringMatching(/normal|reduced/), patched: expect.any(Boolean) });
     expect(st.body.provenance.note).toBeTruthy();
   });
+  it('agent snapshot and explain (no Gemini key: template fallback, never an error)', async () => {
+    const c = await get('/api/agent/chart?symbol=SIM:BTC/USD&timeframe=1m'); expect(c.status).toBe(200);
+    expect(c.body).toMatchObject({ symbol: 'SIM:BTC/USD', interval: '1m', price: { last: expect.any(Number) }, indicators: expect.any(Object), events: expect.any(Array), summary: expect.stringContaining('SIM:BTC/USD') }); expect(c.body.candles.length).toBeLessThanOrEqual(20);
+    expect((await get('/api/agent/chart?symbol=SIM:BTC/USD&timeframe=9m')).body.error.field).toBe('timeframe');
+    const e = await post('/api/explain', { symbol: 'SIM:BTC/USD', interval: '1m' }); expect(e.status).toBe(200); expect(e.body).toEqual({ text: expect.stringContaining('SIM:BTC/USD'), source: 'fallback', model: 'template' });
+    expect((await post('/api/explain', { symbol: 'NOPE', interval: '1m' })).status).toBe(404); expect((await post('/api/explain', { symbol: 'SIM:BTC/USD', interval: '7m' })).body.error.field).toBe('interval');
+    expect((await fetch(base + '/api/explain', { method: 'POST', body: 'not json' })).status).toBe(400);
+  });
   it('consistent validation errors', async () => {
     expect((await get('/api/candles')).body.error).toMatchObject({ code: 'missing_parameter', field: 'symbol' });
     expect((await get('/api/candles?symbol=NOPE')).status).toBe(404);

@@ -41,10 +41,32 @@ applyTheme(chart);
 mq.addEventListener('change', (e) => { if (!store.get('theme')) { mode = e.matches ? 'light' : 'dark'; applyTheme(chart); } });
 $('theme').addEventListener('click', () => { mode = mode === 'dark' ? 'light' : 'dark'; store.set('theme', mode); applyTheme(chart); });
 
+// ---- Explain: Gemini runs on our server, and only when the button is clicked (never per tick) ----
+const explainBtn = $<HTMLButtonElement>('explain-btn'), explainCard = $('explain'), explainText = $('explain-text'), explainTag = $('explain-tag');
+let explainSeq = 0;
+/** Also called when symbol or timeframe changes, so BTC's explanation is never shown over EUR/USD, and a late answer is dropped. */
+function clearExplain(): void { explainSeq++; explainCard.hidden = true; explainCard.removeAttribute('aria-busy'); explainBtn.disabled = false; explainBtn.textContent = 'Explain'; }
+$('explain-close').addEventListener('click', clearExplain);
+explainBtn.addEventListener('click', async () => {
+  const seq = ++explainSeq, symbol = curSymbol, interval = curTf;
+  explainBtn.disabled = true; explainBtn.textContent = 'Explaining…'; explainCard.hidden = false; explainCard.setAttribute('aria-busy', 'true'); explainTag.hidden = true; explainText.textContent = 'Reading the chart…';
+  let text = 'Could not get an explanation right now. Try again in a moment.', ai = false;
+  try {
+    const r = await fetch('/api/explain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol, interval }), signal: AbortSignal.timeout(15_000) });
+    const j = await r.json().catch(() => null) as { text?: string; source?: string; error?: { message?: string } } | null;
+    if (r.ok && j?.text) { text = j.text; ai = j.source === 'primary' || j.source === 'backup'; } else if (j?.error?.message) text = j.error.message;
+  } catch { /* keeps the message above */ }
+  if (seq !== explainSeq) return;
+  explainText.textContent = text; explainTag.hidden = !ai; explainCard.removeAttribute('aria-busy'); explainBtn.disabled = false; explainBtn.textContent = 'Explain';
+});
+// API pages open in a new tab for the symbol and timeframe on screen.
+const apiUrl = (path: string, withQuery = true) => (withQuery ? `${path}?symbol=${encodeURIComponent(curSymbol)}&timeframe=${curTf}` : path);
+$('agent-view').addEventListener('click', () => { open(apiUrl('/api/agent/chart'), '_blank', 'noopener'); });
+
 // ---- timeframe control ----
 const tfBox = $('tf'); let curTf: Timeframe = init.tf, curSymbol = init.symbol;
 for (const tf of TIMEFRAMES) { const b = document.createElement('button'); b.type = 'button'; b.textContent = tf; b.dataset.tf = tf; b.setAttribute('aria-pressed', String(tf === curTf)); b.setAttribute('aria-label', `Timeframe ${tf}`); tfBox.append(b); }
-function syncTf(): void { tfBox.style.setProperty('--i', String(TIMEFRAMES.indexOf(curTf))); for (const b of tfBox.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tf === curTf)); store.set('tf', curTf); history.replaceState(null, '', `#${encodeURIComponent(curSymbol)}@${curTf}`); }
+function syncTf(): void { clearExplain(); tfBox.style.setProperty('--i', String(TIMEFRAMES.indexOf(curTf))); for (const b of tfBox.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tf === curTf)); store.set('tf', curTf); history.replaceState(null, '', `#${encodeURIComponent(curSymbol)}@${curTf}`); }
 tfBox.addEventListener('click', (e) => { const tf = (e.target as HTMLElement).closest('button')?.dataset.tf as Timeframe | undefined; if (tf) { curTf = tf; chart.setTimeframe(tf); syncTf(); } });
 chart.on('timeframe', (tf) => { curTf = tf; syncTf(); });
 syncTf();
@@ -112,6 +134,7 @@ if (location.pathname.replace(/\/$/, '') === '/demo' || q.has('harness')) {
   };
   $('harness').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
+    if (b.dataset.api) { open(apiUrl(b.dataset.api, b.hasAttribute('data-q')), '_blank', 'noopener'); return; }
     switch (b.dataset.fault) {
       case 'drop': case 'duplicate': case 'out_of_order': case 'late_patch': case 'skip': case 'burst': void fault(b.dataset.fault); break;
       case 'tf': chart.setTimeframe(TIMEFRAMES[(TIMEFRAMES.indexOf(curTf) + 1) % TIMEFRAMES.length]); break;

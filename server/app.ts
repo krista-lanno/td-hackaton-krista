@@ -4,9 +4,10 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Hub, type ClientConn } from './hub';
 import { handleApi } from './api';
+import type { Explainer } from './explain';
 import { TIMEFRAMES, type Timeframe } from '../core/types';
 
-export interface AppOptions { hub: Hub; staticRoot: string; writeToken?: string; debugFaults?: boolean; /** Extra origins (e.g. https://partner.example) allowed to open the WebSocket besides the page's own host. */ allowedOrigins?: string[]; trustProxyHops?: number; /** Booleans and counts only, never values. Shown on /healthz so a misconfigured deploy is obvious. */ health?: () => Record<string, unknown>; now?: () => number; log?: (m: string) => void }
+export interface AppOptions { hub: Hub; staticRoot: string; writeToken?: string; debugFaults?: boolean; /** Extra origins (e.g. https://partner.example) allowed to open the WebSocket besides the page's own host. */ allowedOrigins?: string[]; trustProxyHops?: number; explainer?: Explainer; /** Booleans and counts only, never values. Shown on /healthz so a misconfigured deploy is obvious. */ health?: () => Record<string, unknown>; now?: () => number; log?: (m: string) => void }
 export interface App { server: Server; wss: WebSocketServer; listen(port: number, host: string): Promise<number>; close(): Promise<void> }
 
 const MIME: Record<string, string> = {
@@ -22,7 +23,7 @@ export function createApp(o: AppOptions): App {
     try {
       const url = new URL(req.url ?? '/', 'http://x');
       if (url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ ok: true, ...(o.health?.() ?? {}) })); return; }
-      if (await handleApi(req, res, url, { hub: o.hub, writeToken: o.writeToken, now, debugFaults: o.debugFaults, trustProxyHops: o.trustProxyHops })) return;
+      if (await handleApi(req, res, url, { hub: o.hub, writeToken: o.writeToken, now, debugFaults: o.debugFaults, trustProxyHops: o.trustProxyHops, explainer: o.explainer })) return;
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { allow: 'GET, HEAD' }).end(); return; }
       let rel: string; try { rel = normalize(decodeURIComponent(url.pathname === '/demo' ? '/' : url.pathname)); } catch { res.writeHead(400).end(); return; }
       if (rel.endsWith('/') || rel === '.' || rel === '') rel = join(rel, 'index.html');
