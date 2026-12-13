@@ -38,13 +38,14 @@ export function mountDebug(o: DebugOptions): () => void {
   // ---- mount/destroy x50 ----
   const sleep = (ms: number) => new Promise<void>((r) => real.setTimeout(r, ms));
   const frames = (n: number) => new Promise<void>((r) => { let i = 0; const f = () => (++i >= n ? r() : real.raf(f)); real.raf(f); });
-  const gc = () => { const g = (globalThis as unknown as { gc?: () => void }).gc; if (g) g(); };
+  // Blink's wrappers need a second pass to go after V8's first, so collect twice with a pause; without exposed gc the heap numbers are only indicative.
+  const gc = async (): Promise<void> => { const g = (globalThis as unknown as { gc?: () => void }).gc; if (!g) return; g(); await sleep(80); g(); await sleep(80); };
   let running = false;
   const stress = async (): Promise<void> => {
     if (running) return; running = true; const btn = $('p-stress') as HTMLButtonElement; btn.disabled = true; const out = $('p-result'); const N = 50, BATCH = 10;
     try {
       const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-9999px;top:0;width:640px;height:360px;visibility:hidden'; host.setAttribute('aria-hidden', 'true'); document.body.append(host);
-      await sleep(200); gc(); await sleep(100);
+      await sleep(200); await gc();
       const before = probe.counts(), heaps: Array<number | null> = [heapMB()], t0 = performance.now();
       for (let i = 0; i < N; i++) {
         const el = document.createElement('div'); el.style.cssText = 'width:640px;height:360px'; host.append(el);
@@ -52,14 +53,14 @@ export function mountDebug(o: DebugOptions): () => void {
         if (i % 2) c.setTimeframe('5m'); await frames(1);
         c.destroy(); el.remove();
         out.textContent = `cycle ${i + 1} / ${N}`;
-        if ((i + 1) % BATCH === 0) { await sleep(150); gc(); await sleep(50); heaps.push(heapMB()); }
+        if ((i + 1) % BATCH === 0) { await sleep(150); await gc(); heaps.push(heapMB()); }
       }
-      host.remove(); await sleep(500); gc(); await sleep(100);
+      host.remove(); await sleep(500); await gc();
       const after = probe.counts(), ms = performance.now() - t0, diff = KEYS.map(([k, label]) => ({ label, before: before[k], after: after[k], d: after[k] - before[k] }));
       const zero = diff.every((x) => x.d === 0);
-      const hs = heaps.filter((h): h is number => h !== null), growth = hs.length >= 3 ? hs[hs.length - 1] - hs[1] : null; // from the first batch on, so the one-off warm-up is not counted
-      const stable = growth === null ? null : growth < Math.max(1, hs[1] * 0.08);
-      out.innerHTML = `<div class="prove-verdict ${zero && stable !== false ? 'pass' : 'fail'}">${zero ? 'PASS' : 'FAIL'}: ${N} charts mounted and destroyed in ${(ms / 1000).toFixed(1)} s</div><dl>${diff.map((x) => row(x.label, `${x.before} → ${x.after} (${x.d >= 0 ? '+' : ''}${x.d})`, x.d === 0 ? '' : 'bad')).join('')}${row('heap per 10', hs.length ? hs.map((h) => h.toFixed(1)).join(' · ') + ' MB' : 'n/a')}${row('heap trend', stable === null ? 'n/a' : `${growth! >= 0 ? '+' : ''}${growth!.toFixed(2)} MB, ${stable ? 'stable' : 'growing'}${(globalThis as unknown as { gc?: unknown }).gc ? '' : ' (no forced GC: run Chrome with --js-flags=--expose-gc for exact)'}`)}</dl>`;
+      const hs = heaps.filter((h): h is number => h !== null), growth = hs.length >= 4 ? hs[hs.length - 1] - hs[hs.length - 3] : null; // the last 20 cycles: the first ones are JIT and cache warm-up, a leak would keep climbing
+      const stable = growth === null ? null : growth < Math.max(0.5, hs[hs.length - 3] * 0.05);
+      out.innerHTML = `<div class="prove-verdict ${zero && stable !== false ? 'pass' : 'fail'}">${zero ? 'PASS' : 'FAIL'}: ${N} charts mounted and destroyed in ${(ms / 1000).toFixed(1)} s</div><dl>${diff.map((x) => row(x.label, `${x.before} → ${x.after} (${x.d >= 0 ? '+' : ''}${x.d})`, x.d === 0 ? '' : 'bad')).join('')}${row('heap /10 cycles', hs.length ? hs.map((h) => h.toFixed(1)).join(' · ') + ' MB' : 'n/a')}${row('heap, last 20 cycles', stable === null ? 'n/a' : `${growth! >= 0 ? '+' : ''}${growth!.toFixed(2)} MB, ${stable ? 'flat' : 'growing'}${(globalThis as unknown as { gc?: unknown }).gc ? '' : ' (no forced GC: run Chrome with --js-flags=--expose-gc for exact)'}`)}</dl>`;
       out.scrollIntoView({ block: 'nearest' });
       (window as unknown as { __proveResult?: unknown }).__proveResult = { zero, stable, diff, heaps, ms };
     } catch (e) { out.textContent = `error: ${(e as Error).message}`; } finally { btn.disabled = false; running = false; }
