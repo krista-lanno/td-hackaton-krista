@@ -19,4 +19,4 @@ To target another surface (React Native Skia, a Node canvas for server side imag
 - `core/fixtures.test.ts` is the reference consumer: it reads only the JSON. It also fails if the files are stale, so changing the math without regenerating breaks the build.
 - Dart and Flutter map directly: `Canvas.drawRect`, `drawLine` and `drawParagraph` cover everything `render/canvas/renderer.ts` does, and the renderer only receives plain frame data plus a Theme object.
 
-Status: the fixtures and the consumer test ship. A Dart implementation of the two scales is not included.
+Status: the fixtures and the consumer test ship. A Dart implementation of the two scales is deliberately not included: it could not be run against the fixtures in the build environment, and an untested port would prove nothing.

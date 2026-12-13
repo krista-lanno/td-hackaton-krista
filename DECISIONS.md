@@ -51,7 +51,7 @@
 
 ## 45. Golden fixtures instead of a promise that the core is portable
 - **Chose:** JSON test vectors generated from the TypeScript core into `core/fixtures/` (time scale: bar index <-> x, visible range, time <-> index with holes; price scale: padding, log fallback, nice ticks, fit of the visible range, label decimals; about 1,250 cases). `core/fixtures.test.ts` reads only the JSON, the way a port would, and fails when the files are stale. A few expected values are checked against arithmetic done by hand so the fixtures are not only the code agreeing with itself.
-- **Rejected:** a Dart port written now (no free 40 minutes after 15:30 in the plan; a half-finished port is worse than an honest "fixtures ship, port does not"); fixtures that require bit-exact equality (log, exp and pow differ by an ulp across languages, so the files carry an explicit tolerance, abs 1e-9 and rel 1e-12).
+- **Rejected:** a Dart port. There is no Dart toolchain in the build environment (and its download host is blocked), so I could not run it against the fixtures, and an unrun port presented as passing would be a claim I cannot back. "Fixtures ship, port does not" is the honest state; fixtures that require bit-exact equality (log, exp and pow differ by an ulp across languages, so the files carry an explicit tolerance, abs 1e-9 and rel 1e-12).
 - **Why:** "portable core" is only a claim until someone else can check it. With fixtures any language can prove itself in minutes without reading our code. See PORTING.md.
 
 ## 46. Prove it panel (`?debug`): measured, not asserted
