@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "vite build && npm run build:server",
     "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server/index.js",
+    "build:mcp": "esbuild mcp/index.ts --bundle --platform=node --format=esm --outfile=dist/mcp/index.js",
+    "mcp": "npm run build:mcp && node dist/mcp/index.js",
     "start": "node dist/server/index.js",
     "dev:server": "npm run build:server && node dist/server/index.js",
     "test": "vitest run",

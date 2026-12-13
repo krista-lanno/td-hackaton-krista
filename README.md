@@ -47,6 +47,10 @@ Every candle carries **provenance**: `source` (history / live / backfill), tick 
 
 Agents do not have to poll. `GET /api/agent/events` is a Server-Sent Events stream (`curl -N`) with `bar_closed`, `gap_detected`, `feed_disconnected`, `reconnected`, `user_measured` (with the numbers the human measured) and `viewport_changed`. Each event has a one-sentence `summary`, resumes with `Last-Event-ID`, and filters by `types`, `symbols`, `timeframes`.
 
+### MCP (optional)
+
+`npm run mcp` starts a thin stdio MCP server over the same REST API: `get_chart_state` (what the human is looking at plus stats), `get_candles` (with provenance), `annotate` (with `expires_in_s`), `clear_annotations` (only its own by default). Configure with `CHART_API_URL` and `API_WRITE_TOKEN`; it holds no other credentials and the live data key never goes near it. Client config: `{"command":"node","args":["dist/mcp/index.js"],"env":{"CHART_API_URL":"https://...","API_WRITE_TOKEN":"..."}}`.
+
 ## Prove it
 
 Open `/demo?debug`. The panel shows, live: display frames per second against frames the chart actually painted (an idle chart sleeps, about 95 percent of display frames are skipped), bars per draw, draw time, JS heap, and the number of live timers, rAF callbacks, listeners, sockets and observers. **Mount / destroy x50** mounts and destroys 50 charts (each with its own server socket) and reports the before/after counts, which must be identical, plus the heap per 10 cycles. For exact heap numbers start Chrome with `--js-flags=--expose-gc`.
