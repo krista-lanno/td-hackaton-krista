@@ -1,20 +1,20 @@
 # Demo script (3 minutes, no slides)
 
-Open `/demo` on a laptop and the phone side by side. Use the Simulated symbols (markets are closed on Sunday), then switch to a live symbol if the market is open.
+Open `/demo` on the laptop and `/demo?debug` in a second tab (or the phone). Live symbol: BTC/USD, 1m, the real Twelve Data stream. On a Sunday FX ticks are slow, crypto is the lively one. Keep a terminal ready with the SSE command below.
 
-**0:00 Smooth and honest (30 s).** Live BTC/USD, 1m. Point out: bars update in place, the forming bar is outlined, nothing jumps. Pan, wheel-zoom, hover for the OHLC readout. Switch 1m to 15m to 1d, then back: no flicker, the view keeps its place.
+**0:00 Smooth and real (25 s).** The bars update in place, the forming bar is outlined, nothing jumps. Pan, wheel-zoom, hover for OHLC and the per-bar provenance row (source, ticks, late, duplicates). Switch 1m to 15m to 1d and back: no flicker, the view keeps its place.
 
-**0:30 Break the feed (75 s).** Click the harness buttons, one at a time, and say what is visible:
-1. *Drop connection*: pill turns Reconnecting, bars dim, a window is marked. When it comes back, the lost interval is backfilled and the window closes.
-2. *Skip an interval*: hatched gap with the number of missing bars. Not healed on purpose: a hidden gap would hide a real feed problem.
-3. *Late patch*: the patched candle flashes once and the late counter goes up.
-4. *Duplicate burst* and *Out-of-order burst*: the duplicate counter climbs, the chart does not change.
-5. *50x burst*: message rate goes up fifty times, frames stay smooth because drawing is coalesced to one frame.
+**0:25 Break the real feed (60 s).** The buttons act on the server, so the agent sees the same fault. Say what is visible:
+1. *Drop connection*: pill turns Reconnecting, bars dim, the window is marked. On return the lost interval is backfilled from REST and those bars say `backfill`, confidence reduced.
+2. *Skip an interval*: hatched gap with the missing count. Not healed on purpose: hiding it would hide a real feed problem.
+3. *Late patch*: the candle flashes once, hover shows `patched`.
+4. *Duplicate burst*, *Out-of-order burst*: counters climb, the chart does not change.
+5. *50x burst*: message rate times fifty, frames stay smooth because drawing is coalesced.
 
-**1:45 Agents (45 s).** Open `/llms.txt` and `/api/stats?symbol=SIM:BTC/USD`. Run the curl from the llms.txt that POSTs an annotation with the bearer token: it appears on the chart live as a blue "agent" chip. Mention `/api/view`: the agent can see what the human is looking at.
+**1:25 Two-way agent loop (60 s).** In the terminal: `curl -N "$URL/api/agent/events?types=gap_detected,user_measured,bar_closed"`. Click *Skip an interval*: a `gap_detected` event with a plain sentence arrives. Shift-drag a measure on the chart and save it: `user_measured` arrives with change, bars, drawdown. Then POST an annotation (curl in `/llms.txt`, with `expires_in_s: 30`): a blue "agent" chip appears on the chart with the source name and disappears on its own. `/api/candles` returns provenance per bar.
 
-**2:30 Measure (20 s).** Shift-drag on desktop: percent, delta, bars, duration, high/low, max drawdown. Save it as an annotation. On the phone: long-press, then drag.
+**2:25 Prove it (30 s).** Switch to the `?debug` tab. Idle chart: about 60 display frames a second, 0 to 4 painted, the rest skipped. Press *Mount / destroy x50*: PASS, every count back where it started, heap flat.
 
-**2:50 Close (10 s).** `destroy()` leaves nothing behind (leak test), same core runs on the server, theme is a plain object, light/dark follows the system.
+**2:55 Close (5 s).** Same core runs on the server, theme is a plain object, golden fixtures let another language prove its port.
 
-Backup: if the live symbol is quiet, stay on SIM symbols. If the network dies, `examples/vanilla.html` runs with no server.
+Backup: if the live symbol is quiet, use another live symbol or the dev mock group in the picker. If the network dies, `npm run dev` serves `examples/vanilla.html` with the mock feed; the recorded backup video covers the rest.

@@ -41,7 +41,17 @@ Input: wheel / pinch to zoom, drag to pan, hover or long-press for the crosshair
 
 ## Agent API
 
-The server keeps one upstream connection to Twelve Data, runs the same core as the browser, and exposes it over REST: `/api/symbols`, `/api/candles`, `/api/stats`, `/api/integrity`, `/api/view` (what the human is looking at), `/api/annotations` (agents POST, with a bearer token from `API_WRITE_TOKEN`; reads are open). Machine-readable docs: `/openapi.json` and `/llms.txt`. Agent annotations show up live on the human's chart as a blue chip labelled `agent` with the source name.
+The server keeps one upstream connection to Twelve Data, runs the same core as the browser, and exposes it over REST: `/api/symbols`, `/api/candles`, `/api/stats`, `/api/integrity`, `/api/view` (what the human is looking at), `/api/annotations` (agents POST, with a bearer token from `API_WRITE_TOKEN`; reads are open). Machine-readable docs: `/openapi.json` and `/llms.txt`. Agent annotations show up live on the human's chart as a blue chip labelled `agent` with the source name, and can expire on their own (`expires_in_s`).
+
+Every candle carries **provenance**: `source` (history / live / backfill), tick count, first and last tick time, late and duplicate counts, a `patched` flag and a `confidence` (`normal` or `reduced`). Agents should treat patched and backfilled bars with lower confidence.
+
+Agents do not have to poll. `GET /api/agent/events` is a Server-Sent Events stream (`curl -N`) with `bar_closed`, `gap_detected`, `feed_disconnected`, `reconnected`, `user_measured` (with the numbers the human measured) and `viewport_changed`. Each event has a one-sentence `summary`, resumes with `Last-Event-ID`, and filters by `types`, `symbols`, `timeframes`.
+
+## Prove it
+
+Open `/demo?debug`. The panel shows, live: display frames per second against frames the chart actually painted (an idle chart sleeps, about 95 percent of display frames are skipped), bars per draw, draw time, JS heap, and the number of live timers, rAF callbacks, listeners, sockets and observers. **Mount / destroy x50** mounts and destroys 50 charts (each with its own server socket) and reports the before/after counts, which must be identical, plus the heap per 10 cycles. For exact heap numbers start Chrome with `--js-flags=--expose-gc`.
+
+The fault buttons on `/demo` act on the **real** stream: the server injects the fault into the feed it relays (`POST /api/debug/fault`), so every browser and every agent sees the same thing.
 
 ## What the feed-integrity overlay shows
 
@@ -60,6 +70,6 @@ Missing intervals are hatched (market closures are drawn differently from real g
 
 ## Tests
 
-`npm test` (vitest): core (series, aggregation, scales, gaps, measure), adapters, server API, theme contrast and colour-blind checks (`npm run check:contrast`), and a `destroy()` leak test that counts listeners, frames, timers, sockets and observers before and after.
+`npm test` (vitest): core (series, aggregation, scales, gaps, measure), adapters, server API, theme contrast and colour-blind checks (`npm run check:contrast`), a `destroy()` leak test that counts listeners, frames, timers, sockets and observers before and after, server tests for the event stream and fault injection, and golden fixtures (`core/fixtures/*.json`, regenerate with `npm run fixtures`) that pin the time-scale and price-scale math for ports.
 
 See `DECISIONS.md` (what was chosen, rejected, why), `PLAN.md`, `PORTING.md`, `DEMO.md`.

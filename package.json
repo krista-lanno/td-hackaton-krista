@@ -10,6 +10,7 @@
     "start": "node dist/server/index.js",
     "dev:server": "npm run build:server && node dist/server/index.js",
     "test": "vitest run",
+    "fixtures": "esbuild core/fixtures/generate.ts --bundle --platform=node --format=esm --outfile=dist/gen-fixtures.mjs && node dist/gen-fixtures.mjs",
     "check:contrast": "node scripts/contrast.mjs"
   },
   "dependencies": {
