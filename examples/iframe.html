@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iframe example: chart embedded in another page</title>
+<style>
+  html, body { margin: 0; background: #EDEDE8; color: #1D0C13; font: 14px system-ui, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 16px; }
+  /* The host page controls the size. Drag the corner to resize: the chart follows through its ResizeObserver. */
+  .host { resize: both; overflow: hidden; width: 100%; height: 360px; min-width: 200px; min-height: 160px; max-width: 100%; border-radius: 8px; box-shadow: 0 0 0 1px rgba(29,12,19,.25); }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+  p { line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Host page</h1>
+  <p>The chart below lives in an iframe. Drag the bottom-right corner of the frame to resize it. On a phone, the page scrolls normally outside the frame; inside the frame the chart takes touch gestures.</p>
+  <div class="host"><iframe id="f" src="./vanilla.html" title="Live chart" loading="lazy"></iframe></div>
+  <p>More page content below the chart, so you can check that scrolling past it still works.</p>
+  <div style="height: 900px"></div>
+</main>
+</body>
+</html>
