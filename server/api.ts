@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Hub } from './hub';
 import { openapi, llmsTxt } from './docs';
+import { apiCandle } from './shape';
+import { EVENT_TYPES, type AgentEvent } from './events';
 import { TF_MS, TIMEFRAMES, type Timeframe } from '../core/types';
 import { rangeStats } from '../core/stats';
 import { isoTime, formatDuration, formatPct } from '../core/format';
@@ -40,9 +42,8 @@ export function baseUrlOf(req: IncomingMessage): string {
   const host = String(req.headers.host ?? ''); const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
   return /^[a-z0-9.\-:]+$/i.test(host) ? `${proto}://${host}` : '';
 }
-const apiAnn = (a: Annotation) => ({ id: a.id, kind: a.kind, source: a.source, label: a.label, t1: isoTime(a.t1), p1: a.p1, ...(a.t2 !== undefined ? { t2: isoTime(a.t2), p2: a.p2 } : {}), created_at: isoTime(a.createdAt) });
+const apiAnn = (a: Annotation) => ({ id: a.id, kind: a.kind, source: a.source, label: a.label, t1: isoTime(a.t1), p1: a.p1, ...(a.t2 !== undefined ? { t2: isoTime(a.t2), p2: a.p2 } : {}), created_at: isoTime(a.createdAt), ...(a.expiresAt !== undefined ? { expires_at: isoTime(a.expiresAt) } : {}), ...(a.meta ? { meta: a.meta } : {}) });
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
-const apiProv = (p: Provenance) => ({ source: p.source, ticks: p.ticks, first_tick: p.firstTick === null ? null : isoTime(p.firstTick), last_tick: p.lastTick === null ? null : isoTime(p.lastTick), late_ticks: p.lateTicks, duplicates: p.duplicates, patched: p.patched, backfilled: p.backfilled, confidence: p.confidence });
 function provSummary(s: SeriesStore, i0: number, i1: number) {
   let live = 0, history = 0, backfill = 0, patched = 0, reduced = 0;
   for (let i = i0; i <= i1; i++) { const p = s.provenance(i); if (p.source === 'live') live++; else if (p.source === 'backfill') backfill++; else history++; if (p.patched) patched++; if (p.confidence === 'reduced') reduced++; }
@@ -81,6 +82,31 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
 
   if (req.method === 'GET' && path === '/openapi.json') { send(res, 200, openapi(base), { 'cache-control': 'public, max-age=300' }); return true; }
   if (req.method === 'GET' && path === '/llms.txt') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300', ...CORS }); res.end(llmsTxt(base)); return true; }
+
+  // Server-Sent Events: what is happening to the chart and the user, as it happens. Reads are open like the rest of the read API.
+  if (req.method === 'GET' && path === '/api/agent/events') {
+    const list = (name: string): string[] | null => { const raw = q.get(name); return raw ? raw.split(',').map((x) => x.trim()).filter(Boolean) : null; };
+    const types = list('types'), symbols = list('symbols'), tfs = list('timeframes');
+    const badType = types?.find((t) => !(EVENT_TYPES as string[]).includes(t)); if (badType) { fail(res, 400, 'invalid_parameter', `types must be a comma list of ${EVENT_TYPES.join(', ')}`, 'types'); return true; }
+    const badTf = tfs?.find((t) => !(TIMEFRAMES as string[]).includes(t)); if (badTf) { fail(res, 400, 'invalid_parameter', `timeframes must be a comma list of ${TIMEFRAMES.join(', ')}`, 'timeframes'); return true; }
+    if (hub.events.subscribers >= 50) { fail(res, 503, 'too_many_streams', 'Too many open event streams; retry shortly'); return true; }
+    const match = (e: AgentEvent): boolean => {
+      if (types && !types.includes(e.type)) return false;
+      if (tfs && e.timeframe && !tfs.includes(e.timeframe)) return false;
+      if (symbols) { if (e.symbol) return symbols.includes(e.symbol); const ss = e.data.symbols as string[] | undefined; return !!ss?.some((x) => symbols.includes(x)); }
+      return true;
+    };
+    const write = (e: AgentEvent) => { res.write(`id: ${e.id}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`); };
+    res.writeHead(200, { ...CORS, 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.write(`retry: 3000\n: connected, last event id ${hub.events.lastId}\n\n`);
+    const last = Number(req.headers['last-event-id'] ?? q.get('since') ?? NaN);
+    if (Number.isFinite(last)) for (const e of hub.events.since(last)) if (match(e)) write(e);
+    const off = hub.events.subscribe((e) => { if (match(e)) write(e); });
+    const hb = setInterval(() => res.write(': heartbeat\n\n'), 15_000); hb.unref?.();
+    const done = () => { off(); clearInterval(hb); };
+    req.on('close', done); res.on('error', done);
+    return true;
+  }
 
   // Fault injection on the real stream. The faults are applied between the upstream feed and the hub, so the server engine, the agent API,
   // the SSE events and every connected browser all see exactly the same problem. Bounded, rate limited, and switchable off (DEBUG_FAULTS=0).
@@ -155,7 +181,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
       const bars: number[][] = []; for (let i = i0; i <= i1; i++) bars.push([s.time(i), s.open(i), s.high(i), s.low(i), s.close(i), s.volume(i)]);
       send(res, 200, { symbol: e.symbol, tf, bars }); return true;
     }
-    const candles = []; for (let i = i0; i <= i1; i++) candles.push({ time: isoTime(s.time(i)), open: s.open(i), high: s.high(i), low: s.low(i), close: s.close(i), volume: s.volume(i), provenance: apiProv(s.provenance(i)) });
+    const candles = []; for (let i = i0; i <= i1; i++) candles.push(apiCandle(s, i));
     const st = n ? rangeStats(s, i0, i1) : null;
     send(res, 200, {
       symbol: e.symbol, timeframe: tf, units: { price: 'quote currency', time: 'ISO 8601 UTC, bucket start', volume: 'as reported by source, 0 if none' }, count: n, candles,
@@ -214,7 +240,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
         if (!hub.engines.has(sym)) { fail(res, 404, 'unknown_symbol', `Unknown symbol. Available: ${[...hub.engines.keys()].join(', ')}`, 'symbol'); return true; }
         const name = typeof (b?.source as { name?: unknown } | undefined)?.name === 'string' ? ((b!.source as { name: string }).name).trim().slice(0, 40) : '';
         if (!name) { fail(res, 400, 'invalid_annotation', 'source.name is required for agent annotations', 'source.name'); return true; }
-        const v = validateAnnotation(b, { type: 'agent', name });
+        const v = validateAnnotation(b, { type: 'agent', name }, now);
         if (!v.ok) { fail(res, 400, v.error.code, v.error.message, v.error.field); return true; }
         const a = hub.addAnnotation(sym, v.value)!;
         send(res, 201, { annotation: apiAnn(a), summary: `Added ${a.kind} "${a.label}" on ${sym} as agent ${name}; it is visible on the human's chart now.` }); return true;

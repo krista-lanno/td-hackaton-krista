@@ -253,7 +253,7 @@ export class Chart {
   private saveMeasure(): void {
     const r = this.meas.result; if (!r) return;
     const s = this.store, ia = Math.min(this.meas.i0, this.meas.i1), ib = Math.max(this.meas.i0, this.meas.i1), up = this.meas.i0 <= this.meas.i1;
-    this.addAnnotation({ kind: 'measure', t1: s.time(ia), p1: up ? this.meas.p0 : this.meas.p1, t2: s.time(ib), p2: up ? this.meas.p1 : this.meas.p0, label: r.summary });
+    this.addAnnotation({ kind: 'measure', t1: s.time(ia), p1: up ? this.meas.p0 : this.meas.p1, t2: s.time(ib), p2: up ? this.meas.p1 : this.meas.p0, label: r.summary, meta: { change_pct: +r.pct.toFixed(4), delta: +r.delta.toFixed(8), bars: r.bars, duration_ms: r.elapsedMs, missing_bars: r.missingBars, high: r.high, low: r.low, max_drawdown_pct: +r.maxDrawdownPct.toFixed(4), direction: r.direction } });
     this.clearMeasure();
   }
   private onKey(e: KeyboardEvent): boolean {

@@ -61,6 +61,7 @@ export function createApp(o: AppOptions): App {
           const tf = m.tf as Timeframe, c = m.crosshair as { t?: unknown; price?: unknown } | null | undefined;
           if (!o.hub.engines.has(symbol) || !TIMEFRAMES.includes(tf) || !Number.isFinite(num(m.fromT)) || !Number.isFinite(num(m.toT))) break;
           conn.view = { symbol, tf, fromT: num(m.fromT), toT: num(m.toT), bars: Math.max(0, num(m.bars) || 0), state: String(m.state ?? '').slice(0, 20), crosshair: c && Number.isFinite(num(c.t)) && Number.isFinite(num(c.price)) ? { t: num(c.t), price: num(c.price) } : null, at: now() };
+          if (conn.view) o.hub.noteView(conn);
           break;
         }
       }
