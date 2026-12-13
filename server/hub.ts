@@ -1,5 +1,5 @@
 import { Engine } from '../core/engine';
-import type { GapPolicy } from '../core/integrity';
+import { gapPolicyFor, type GapPolicy } from '../core/integrity';
 import { TF_MS, TIMEFRAMES, type Tick, type Timeframe } from '../core/types';
 import type { FeedAdapter, StatusEvent } from '../adapters/feed';
 import { validateAnnotation, type Annotation, type AnnotationInput } from '../core/annotations';
@@ -12,12 +12,7 @@ export interface ViewReport {
 export interface ClientConn { id: string; send(msg: unknown): void; subs: Set<string>; view: (ViewReport & { at: number }) | null; connectedAt: number }
 export type Log = (msg: string) => void;
 
-const CRYPTO = new Set(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'LTC', 'BNB', 'ADA', 'DOT', 'AVAX']);
-/** Crypto and simulated symbols never close, so every hole in them is a data problem. */
-export function gapPolicyFor(symbol: string, kind: 'live' | 'simulated'): GapPolicy {
-  const base = symbol.replace(/^SIM:/, '').split('/')[0];
-  return kind === 'simulated' || CRYPTO.has(base) ? { sessions: 'always-open', closureMinMs: 0 } : { sessions: 'heuristic', closureMinMs: 3 * 3_600_000 };
-}
+export { gapPolicyFor };
 
 /**
  * Owns the single upstream subscription per feed, one Engine per symbol (same core as the browser), history cache,

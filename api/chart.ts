@@ -2,7 +2,7 @@ import { Engine } from '../core/engine';
 import { AnnotationStore, validateAnnotation, type Annotation, type AnnotationInput } from '../core/annotations';
 import { crosshairAt, NO_CROSSHAIR, type Crosshair } from '../core/crosshair';
 import { decimalsForStep, formatDuration, formatPrice, UTC, type TzOffset } from '../core/format';
-import type { GapPolicy } from '../core/integrity';
+import { gapPolicyFor, type GapPolicy } from '../core/integrity';
 import { rangeStats } from '../core/stats';
 import { measure as measureRange, type MeasureResult } from '../core/measure';
 import { fitRange, makePriceScale, niceTicks, yToPrice } from '../core/price-scale';
@@ -17,7 +17,7 @@ import { Ui, type ViewMessage } from './ui';
 import type { FeedAdapter, ResyncCapable, StatusEvent } from '../adapters/feed';
 
 export interface ChartOptions {
-  symbol: string; timeframe?: Timeframe; theme: Theme; tzOffset?: TzOffset; feed?: FeedAdapter; gapPolicy?: GapPolicy;
+  symbol: string; timeframe?: Timeframe; theme: Theme; tzOffset?: TzOffset; feed?: FeedAdapter; /** A policy, or a function of the symbol. Default: gapPolicyFor(symbol) (crypto and SIM never close, others use a weekend/long-hole heuristic). */ gapPolicy?: GapPolicy | ((symbol: string) => GapPolicy);
   staleMs?: number; maxBars?: number; log?: boolean;
   /** 'none' captures all touch gestures (default). 'pan-y' lets the page scroll vertically when the chart is embedded in a long page. */
   touchAction?: 'none' | 'pan-y';
@@ -40,6 +40,7 @@ export interface ChartEvents {
 type Handler<K extends keyof ChartEvents> = (e: ChartEvents[K]) => void;
 
 const FLASH_MS = 900;
+const resolvePolicy = (p: ChartOptions['gapPolicy'], symbol: string): GapPolicy => (typeof p === 'function' ? p(symbol) : p ?? gapPolicyFor(symbol));
 const LABEL_PX = 84;
 
 export class Chart {
@@ -71,7 +72,7 @@ export class Chart {
 
   constructor(private readonly container: HTMLElement, private readonly opts: ChartOptions) {
     this.symbol = opts.symbol; this.tf = opts.timeframe ?? '1m'; this.theme = opts.theme; this.now = opts.now ?? Date.now; this.tz = opts.tzOffset ?? UTC;
-    this.engine = new Engine(this.symbol, { maxBars: opts.maxBars, gapPolicy: opts.gapPolicy, clock: this.now });
+    this.engine = new Engine(this.symbol, { maxBars: opts.maxBars, gapPolicy: resolvePolicy(opts.gapPolicy, this.symbol), clock: this.now });
     this.store = this.engine.stores[this.tf]; this.remoteAnn = !!opts.remoteAnnotations; this.localAnn = this.engine.annotations;
     const sig = this.ac.signal;
     this.reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -172,7 +173,7 @@ export class Chart {
     if (this.destroyed || symbol === this.symbol) return;
     if (this.feed) { this.feed.unsubscribe([this.symbol]); }
     this.symbol = symbol; this.loading.clear(); this.failed.clear(); this.loaded.clear();
-    const e = new Engine(symbol, { maxBars: this.opts.maxBars, gapPolicy: this.opts.gapPolicy, clock: this.now });
+    const e = new Engine(symbol, { maxBars: this.opts.maxBars, gapPolicy: resolvePolicy(this.opts.gapPolicy, symbol), clock: this.now });
     (this as { engine: Engine }).engine = e; this.localAnn.clear(); this.remoteList = [];
     this.store = e.stores[this.tf]; this.sf.store = this.of.store = this.store; this.lastDropped = 0; this.view = initView(0); this.gutterChars = 6;
     this.clearMeasure(); this.setCrosshair(NO_CROSSHAIR); this.co.setAttribute('aria-label', `${symbol} price chart. Arrow keys pan, plus and minus zoom, End jumps to live, digits 1 to 5 switch timeframe.`);

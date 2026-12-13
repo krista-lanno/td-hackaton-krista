@@ -13,6 +13,13 @@ export interface GapPolicy {
 }
 export const DEFAULT_GAP_POLICY: GapPolicy = { sessions: 'heuristic', closureMinMs: 3 * 3_600_000 };
 
+const CRYPTO = new Set(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'LTC', 'BNB', 'ADA', 'DOT', 'AVAX']);
+/** Crypto and simulated symbols never close, so every hole in them is a data problem. Shared by server and browser so both classify the same hole the same way. */
+export function gapPolicyFor(symbol: string, kind: 'live' | 'simulated' = symbol.startsWith('SIM:') ? 'simulated' : 'live'): GapPolicy {
+  const base = symbol.replace(/^SIM:/, '').split('/')[0];
+  return kind === 'simulated' || CRYPTO.has(base) ? { sessions: 'always-open', closureMinMs: 0 } : DEFAULT_GAP_POLICY;
+}
+
 /** Heuristic, documented as such: we have no exchange calendar. Weekend-only holes and intraday holes >= closureMinMs are closures. */
 export function classifyGap(g: Gap, tfMs: number, p: GapPolicy): ClassifiedGap {
   let kind: GapKind = 'missing';
