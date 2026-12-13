@@ -1,6 +1,6 @@
 import { Chart, type ChartOptions } from './chart';
 export { Chart };
-export type { ChartOptions, ChartEvents, Snapshot, ViewReport } from './chart';
+export type { ChartOptions, ChartEvents, Snapshot, ViewReport, Perf } from './chart';
 export type { Theme } from '../render/theme';
 export type { Timeframe, Tick, Bar } from '../core/types';
 export type { FeedAdapter } from '../adapters/feed';

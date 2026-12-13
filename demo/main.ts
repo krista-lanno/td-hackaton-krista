@@ -1,3 +1,4 @@
+import { Probe } from './probe';
 import theme from './theme.json';
 import { createChart, type Chart } from '../api/index';
 import { ServerFeed } from '../adapters/server-feed';
@@ -5,6 +6,9 @@ import { TIMEFRAMES, type Timeframe } from '../core/types';
 import type { Annotation } from '../core/annotations';
 import type { Theme } from '../render/theme';
 
+// ?debug: count timers, rAF, listeners and sockets from the very first line the chart runs (before createChart).
+const DEBUG = new URLSearchParams(location.search).has('debug');
+const probe = DEBUG ? new Probe().install() : null;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
 const themes = theme.themes as unknown as Record<'dark' | 'light', Theme>;
@@ -15,7 +19,7 @@ const mq = matchMedia('(prefers-color-scheme: light)');
 let mode: 'dark' | 'light' = (store.get('theme') as 'dark' | 'light' | null) ?? (mq.matches ? 'light' : 'dark');
 function applyTheme(chart?: Chart): void {
   const t = themes[mode], s = document.documentElement.style;
-  s.setProperty('--bg', t.bg); s.setProperty('--text', t.text); s.setProperty('--muted', t.textMuted); s.setProperty('--border', t.border); s.setProperty('--accent', t.accent); s.setProperty('--accentText', t.accentText); s.setProperty('--focus', t.focus);
+  s.setProperty('--bg', t.bg); s.setProperty('--text', t.text); s.setProperty('--muted', t.textMuted); s.setProperty('--border', t.border); s.setProperty('--accent', t.accent); s.setProperty('--accentText', t.accentText); s.setProperty('--focus', t.focus); s.setProperty('--up', t.up); s.setProperty('--warn', t.warnLine);
   document.documentElement.style.colorScheme = mode;
   const b = $('theme'); b.textContent = mode === 'dark' ? '☀' : '☾'; b.setAttribute('aria-label', mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
   chart?.setTheme(t);
@@ -96,6 +100,11 @@ if (location.pathname.replace(/\/$/, '') === '/demo' || q.has('harness')) {
       case 'mobile': { const on = frame.classList.toggle('mobile'); b.setAttribute('aria-pressed', String(on)); break; }
     }
   });
+}
+
+if (DEBUG && probe) {
+  const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+  void import('./debug').then((m) => m.mountDebug({ chart, probe, scratch: (el) => createChart(el, { symbol: curSymbol, timeframe: curTf, theme: themes[mode], feed: new ServerFeed({ url: wsUrl, httpBase: location.origin }), tzOffset: tz }) }));
 }
 
 addEventListener('pagehide', () => chart.destroy(), { once: true });

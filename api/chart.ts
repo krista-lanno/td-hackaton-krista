@@ -16,6 +16,8 @@ import { attachInput } from '../input/pointer';
 import { Ui, type ViewMessage } from './ui';
 import type { FeedAdapter, ResyncCapable, StatusEvent } from '../adapters/feed';
 
+/** Draw counters. `wakeups` counts rAF callbacks, `frames` the ones that actually painted something; the rest of the display's frames never wake the chart at all. */
+export interface Perf { wakeups: number; frames: number; staticDraws: number; overlayDraws: number; barsLast: number; barsTotal: number; drawMsTotal: number; drawMsMax: number; drawMsLast: number }
 export interface ChartOptions {
   symbol: string; timeframe?: Timeframe; theme: Theme; tzOffset?: TzOffset; feed?: FeedAdapter; /** A policy, or a function of the symbol. Default: gapPolicyFor(symbol) (crypto and SIM never close, others use a weekend/long-hole heuristic). */ gapPolicy?: GapPolicy | ((symbol: string) => GapPolicy);
   /** Milliseconds without a tick before the feed counts as stale. A number, or a function of the symbol. Default: staleMsFor(symbol). */
@@ -53,6 +55,7 @@ export class Chart {
   private readonly ac = new AbortController();
   private readonly root: HTMLDivElement; private readonly cs: HTMLCanvasElement; private readonly co: HTMLCanvasElement;
   private readonly renderer: CanvasRenderer; private readonly ui: Ui; private readonly ro: ResizeObserver;
+  private perf: Perf = { wakeups: 0, frames: 0, staticDraws: 0, overlayDraws: 0, barsLast: 0, barsTotal: 0, drawMsTotal: 0, drawMsMax: 0, drawMsLast: 0 };
   private raf = 0; private dirtyS = true; private dirtyO = true; private resizePending = true; private destroyed = false;
   private timers = new Set<ReturnType<typeof setInterval> | ReturnType<typeof setTimeout>>();
   private listeners = new Map<string, Set<(e: never) => void>>();
@@ -150,6 +153,8 @@ export class Chart {
   }
   setTheme(theme: Theme): void { this.theme = theme; this.sf.theme = this.of.theme = theme; this.ui.setTheme(theme); this.updatePill(); this.markAll(); }
   resize(): void { this.resizePending = true; this.request(); }
+  /** Cheap counters for the ?debug panel and benchmarks: how often the loop woke, how often it actually drew, and what a draw cost. */
+  getPerf(resetMax = false): Perf { const p = { ...this.perf }; if (resetMax) this.perf.drawMsMax = 0; return p; }
   getSnapshot(): Snapshot {
     const ts = this.ts, vr = visibleRange(ts, this.store.length);
     return {
@@ -316,8 +321,8 @@ export class Chart {
 
   // ---------- frame ----------
   private frame(): void {
-    this.raf = 0; if (this.destroyed) return;
-    const now = this.now(), l = this.layout;
+    this.raf = 0; if (this.destroyed) return; this.perf.wakeups++;
+    const now = this.now(), l = this.layout; let drew = false, t0 = 0;
     if (this.resizePending) {
       this.resizePending = false; const dpr = Math.min(3, window.devicePixelRatio || 1), w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
       if (w !== l.width || h !== l.height || dpr !== l.dpr) {
@@ -349,7 +354,8 @@ export class Chart {
       this.sf.dimmed = st === 'reconnecting' || st === 'closed' || st === 'error';
       if (len) { this.sf.lastClose = this.store.close(len - 1); this.sf.lastUp = this.store.close(len - 1) >= this.store.open(len - 1); }
       this.sf.layout = l; this.of.layout = l; this.sf.ts = ts; this.of.ts = ts;
-      this.renderer.drawStatic(this.sf); this.dirtyS = false; this.dirtyO = true;
+      t0 = performance.now(); this.renderer.drawStatic(this.sf); this.dirtyS = false; this.dirtyO = true; drew = true;
+      this.perf.staticDraws++; this.perf.barsLast = Math.max(0, vr.last - vr.first + 1); this.perf.barsTotal += this.perf.barsLast;
     }
     // flashes + offline marks
     const ig = this.engine.integrity;
@@ -362,8 +368,9 @@ export class Chart {
     this.of.offlineCount = oc;
     if (this.dirtyO) {
       this.of.annotations = this.annotationList(); this.of.focusRing = this.focusRing; this.of.legend.index = this.crosshair.active ? this.crosshair.index : len - 1; this.of.crosshair = this.crosshair; this.of.measure = this.meas;
-      this.renderer.drawOverlay(this.of); this.dirtyO = false;
+      if (!drew) t0 = performance.now(); this.renderer.drawOverlay(this.of); this.dirtyO = false; drew = true; this.perf.overlayDraws++;
     }
+    if (drew) { const ms = performance.now() - t0; this.perf.frames++; this.perf.drawMsTotal += ms; this.perf.drawMsLast = ms; if (ms > this.perf.drawMsMax) this.perf.drawMsMax = ms; }
     this.ui.showJump(!this.view.followLive && len > 0); this.ui.layout(l.plotW);
     if (now < this.flashUntil && !this.reduced) { this.dirtyO = true; this.request(); } // animate only while a flash is alive, then the loop sleeps
     else if (now < this.flashUntil) { this.dirtyO = true; setTimeoutOnce(this, () => { this.dirtyO = true; this.request(); }, this.flashUntil - now + 20); }
