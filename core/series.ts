@@ -37,6 +37,9 @@ export class SeriesStore {
     return lo;
   }
 
+  /** Last index with t <= time, or -1. */
+  indexAtOrBefore(time: number): number { return this.lowerBound(time + 1) - 1; }
+
   indexOf(time: number): number {
     const i = this.lowerBound(time);
     return i < this.n && this.t[i] === time ? i : -1;
