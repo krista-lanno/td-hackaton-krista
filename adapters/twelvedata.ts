@@ -98,9 +98,13 @@ export class TwelveDataFeed implements FeedAdapter {
       const at = this.o.now(), upstreamMs = ts < 1e11 ? ts * 1000 : ts;
       const t: Tick = { symbol: m.symbol, ts: this.coarse.has(m.symbol) ? at : upstreamMs, price, volume: Number.isFinite(vol) ? vol : 0 };
       for (const cb of this.tickCbs) cb(t);
-    } else if (m.event === 'subscribe-status' && Array.isArray(m.fails) && m.fails.length) {
-      const names = (m.fails as Array<{ symbol?: string }>).map((f) => f.symbol).filter(Boolean).join(',');
-      this.emit({ status: 'live', at: this.o.now(), detail: `subscribe failed: ${names}` });
+    } else if (m.event === 'subscribe-status') {
+      for (const x of (Array.isArray(m.success) ? m.success : []) as Array<{ symbol?: string }>) if (x?.symbol) { this.accepted.add(x.symbol); this.refused.delete(x.symbol); }
+      if (Array.isArray(m.fails) && m.fails.length) {
+        const list = m.fails as Array<{ symbol?: string }>, names = list.map((f) => f.symbol).filter(Boolean).join(',');
+        for (const f of list) if (f?.symbol) { this.refused.add(f.symbol); this.accepted.delete(f.symbol); }
+        this.emit({ status: 'live', at: this.o.now(), detail: `subscribe failed: ${names}` });
+      }
     }
   }
 
@@ -118,13 +122,15 @@ export class TwelveDataFeed implements FeedAdapter {
     const distinct = new Set(a.map((x) => x.ts)).size, span = a[a.length - 1].at - a[0].at;
     if ((a.length >= 5 && distinct === 1 && span >= 4000) || (a.length >= 20 && distinct <= 3 && span >= 10_000)) { this.coarse.add(symbol); this.seen.delete(symbol); }
   }
+  /** Which symbols the vendor accepted or refused to stream (plan limits), shown on /healthz so a silent symbol can be explained. */
+  private accepted = new Set<string>(); private refused = new Set<string>();
   private rawCount = 0; private rawRecent: Array<{ symbol: string; timestamp: unknown; at: number }> = [];
   private noteRaw(m: Record<string, unknown>, ts: number): void { this.rawCount++; this.rawRecent.push({ symbol: String(m.symbol), timestamp: ts, at: this.o.now() }); if (this.rawRecent.length > 40) this.rawRecent.shift(); }
   /** Market data only, never credentials: lets a deploy be checked from outside (is upstream timestamp resolution 1 s or coarser?). */
   debug(): Record<string, unknown> {
     const by = new Map<string, Array<{ timestamp: unknown; at: number }>>(); for (const r of this.rawRecent) { const a = by.get(r.symbol) ?? []; a.push(r); by.set(r.symbol, a); }
     const per: Record<string, unknown> = {}; for (const [k, a] of by) per[k] = { events: a.length, distinctTimestamps: new Set(a.map((x) => x.timestamp)).size, lastTimestamp: a[a.length - 1].timestamp, lastTimestampLagMs: a[a.length - 1].at - Number(a[a.length - 1].timestamp) * (Number(a[a.length - 1].timestamp) < 1e11 ? 1000 : 1) };
-    return { priceEvents: this.rawCount, coarseTimestampSymbols: [...this.coarse], recent: per };
+    return { priceEvents: this.rawCount, coarseTimestampSymbols: [...this.coarse], subscribed: [...this.accepted], refusedByVendor: [...this.refused], recent: per };
   }
 
   subscribe(symbols: string[]): void { const fresh = symbols.filter((s) => !this.subs.has(s)); fresh.forEach((s) => this.subs.add(s)); if (fresh.length) this.sendSub(fresh); }
