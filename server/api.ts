@@ -7,6 +7,7 @@ import { rangeStats } from '../core/stats';
 import { isoTime, formatDuration, formatPct } from '../core/format';
 import { validateAnnotation, type Annotation } from '../core/annotations';
 import type { Engine } from '../core/engine';
+import { staleMsFor } from '../core/integrity';
 
 export interface ApiCtx { hub: Hub; writeToken?: string; now: () => number }
 
@@ -41,7 +42,7 @@ const apiAnn = (a: Annotation) => ({ id: a.id, kind: a.kind, source: a.source, l
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 
 function integritySummary(e: Engine, tf: Timeframe, i0: number, i1: number, now: number) {
-  const c = e.integrity.counters, st = e.integrity.state(now), last = e.integrity.lastTickAt;
+  const c = e.integrity.counters, st = e.integrity.state(now, staleMsFor(e.symbol)), last = e.integrity.lastTickAt;
   const gaps = e.gaps(tf, i0, i1);
   const missing = gaps.filter((g) => g.kind === 'missing');
   return {
@@ -100,7 +101,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
   if (req.method === 'GET' && path === '/api/symbols') {
     const list = hub.symbolList().map(({ symbol, kind, feed }) => {
       const lt = hub.lastTick.get(symbol), e = hub.engines.get(symbol)!;
-      return { symbol, kind, feed_status: e.integrity.state(now), last_price: lt?.price ?? null, last_tick_time: lt ? isoTime(lt.ts) : null };
+      return { symbol, kind, feed_status: e.integrity.state(now, staleMsFor(symbol)), last_price: lt?.price ?? null, last_tick_time: lt ? isoTime(lt.ts) : null };
     });
     send(res, 200, { symbols: list, timeframes: TIMEFRAMES, summary: `${list.length} symbols (${list.filter((s) => s.kind === 'live').length} live, ${list.filter((s) => s.kind === 'simulated').length} simulated).` });
     return true;

@@ -20,6 +20,19 @@ describe('TwelveDataFeed', () => {
     expect(ticks).toEqual([{ symbol: 'EUR/USD', ts: 1767614400000, price: 1.0831, volume: 0 }]);
     adv(10_000); expect(ws.sent).toContain('{"action":"heartbeat"}'); f.close(); expect(vi.getTimerCount()).toBe(0);
   });
+  it('minute-quantized upstream timestamps: ticks are stamped with arrival time once detected, so repeated prices are not duplicates', () => {
+    vi.useFakeTimers(); const { f, adv } = mk(); const ticks: Array<{ ts: number; price: number }> = []; f.onTick((t) => ticks.push(t)); f.subscribe(['BTC/USD', 'AAPL']); f.connect();
+    const ws = FakeWS.all[0]; ws.open(); const MIN = 1767614400; // one fixed upstream minute stamp for everything
+    for (let i = 0; i < 8; i++) { ws.msg({ event: 'price', symbol: 'BTC/USD', timestamp: MIN, price: '100' }); adv(1500); }
+    expect(ticks.slice(0, 4).every((t) => t.ts === MIN * 1000)).toBe(true); // before detection: upstream value kept
+    expect(new Set(ticks.slice(5).map((t) => t.ts)).size).toBe(ticks.slice(5).length); // after: unique arrival times
+    expect(ticks.at(-1)!.ts).not.toBe(MIN * 1000);
+    expect((f.debug() as { coarseTimestampSymbols: string[] }).coarseTimestampSymbols).toEqual(['BTC/USD']);
+    // a symbol with proper second resolution is never touched
+    for (let i = 0; i < 25; i++) { ws.msg({ event: 'price', symbol: 'AAPL', timestamp: MIN + i, price: '1' }); adv(1000); }
+    expect(ticks.filter((t, i) => i >= 8).every((t, i) => t.ts === (MIN + i) * 1000)).toBe(true);
+    f.close();
+  });
   it('reconnects with backoff + jitter, resubscribes, and reports status transitions', () => {
     vi.useFakeTimers(); const { f, adv } = mk(); const st: string[] = []; f.onStatus((s) => st.push(s.status)); f.subscribe(['AAPL']); f.connect();
     FakeWS.all[0].open(); FakeWS.all[0].drop(); expect(st.at(-1)).toBe('reconnecting'); expect(FakeWS.all).toHaveLength(1);

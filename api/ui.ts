@@ -13,7 +13,7 @@ export class Ui {
   private jump = document.createElement('button'); private bar = document.createElement('div');
   private save = document.createElement('button'); private cancel = document.createElement('button');
   private card = document.createElement('div'); private cardText = document.createElement('div'); private retry = document.createElement('button');
-  private live = document.createElement('div');
+  private live = document.createElement('div'); private chip = document.createElement('div');
   private pulse: Animation | null = null; private lastAnnounced = ''; private theme!: Theme;
 
   constructor(private readonly plotRight: () => number, private readonly onJump: () => void, private readonly onSave: () => void, private readonly onCancel: () => void, private readonly signal: AbortSignal) {
@@ -22,6 +22,9 @@ export class Ui {
     Object.assign(this.pill.style, { position: 'absolute', top: '8px', display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '12px', fontVariantNumeric: 'tabular-nums', minWidth: '96px', justifyContent: 'center', whiteSpace: 'nowrap' });
     Object.assign(this.dot.style, { width: '8px', height: '8px', borderRadius: '50%', display: 'inline-block' });
     this.pill.append(this.dot, this.pillText); this.pill.setAttribute('role', 'status');
+    // Feed-integrity counters (duplicates, late patches, gaps, reconnects). Sits under the pill, right aligned, hidden while everything is clean.
+    Object.assign(this.chip.style, { position: 'absolute', top: '40px', display: 'none', padding: '2px 10px', borderRadius: '12px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', font: '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' });
+    this.chip.setAttribute('aria-label', 'Feed integrity counters');
     for (const b of [this.jump, this.save, this.cancel, this.retry]) Object.assign(b.style, { pointerEvents: 'auto', minHeight: '44px', minWidth: '44px', padding: '0 14px', borderRadius: '8px', border: '0', font: 'inherit', fontWeight: '600', cursor: 'pointer' });
     this.jump.textContent = 'Jump to live'; this.jump.type = 'button'; this.jump.style.display = 'none'; this.jump.setAttribute('aria-label', 'Jump to live data');
     Object.assign(this.jump.style, { position: 'absolute', bottom: '34px' });
@@ -30,7 +33,7 @@ export class Ui {
     Object.assign(this.card.style, { position: 'absolute', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '12px', textAlign: 'center', padding: '16px' });
     this.retry.textContent = 'Retry'; this.retry.type = 'button'; this.retry.style.display = 'none'; this.card.append(this.cardText, this.retry);
     Object.assign(this.live.style, { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }); this.live.setAttribute('aria-live', 'polite'); this.live.setAttribute('aria-atomic', 'true');
-    this.root.append(this.card, this.pill, this.jump, this.bar, this.live);
+    this.root.append(this.card, this.pill, this.chip, this.jump, this.bar, this.live);
     const o = { signal } as AddEventListenerOptions;
     this.jump.addEventListener('click', onJump, o); this.save.addEventListener('click', onSave, o); this.cancel.addEventListener('click', onCancel, o);
     this.retry.addEventListener('click', () => this.currentRetry?.(), o);
@@ -43,7 +46,14 @@ export class Ui {
     this.cancel.style.background = 'transparent'; this.cancel.style.color = t.text; this.cancel.style.boxShadow = `inset 0 0 0 1px ${t.border}`;
     this.cardText.style.color = t.text; this.card.style.background = 'transparent';
   }
-  layout(plotW: number): void { this.pill.style.left = `${Math.max(8, plotW - this.pill.offsetWidth - 8)}px`; this.jump.style.left = `${Math.max(8, plotW - this.jump.offsetWidth - 8)}px`; void this.plotRight; }
+  layout(plotW: number): void { this.pill.style.left = `${Math.max(8, plotW - this.pill.offsetWidth - 8)}px`; this.chip.style.left = `${Math.max(8, plotW - this.chip.offsetWidth - 8)}px`; this.jump.style.left = `${Math.max(8, plotW - this.jump.offsetWidth - 8)}px`; void this.plotRight; }
+
+  /** Empty text hides the chip. Text is the full list, e.g. "12 dup · 2 late · 1 gap". */
+  setChip(text: string): void {
+    const t = this.theme; if (!t) return;
+    if (!text) { this.chip.style.display = 'none'; return; }
+    this.chip.style.display = 'block'; this.chip.textContent = text; this.chip.style.color = t.text; this.chip.style.background = t.bg; this.chip.style.boxShadow = `inset 0 0 0 1px ${t.warnLine}`;
+  }
 
   setPill(state: ConnectionState, text: string, reducedMotion: boolean): void {
     const t = this.theme; if (!t) return;

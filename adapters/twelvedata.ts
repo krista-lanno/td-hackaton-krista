@@ -92,9 +92,11 @@ export class TwelveDataFeed implements FeedAdapter {
     if (m.event === 'price') {
       const price = Number(m.price), ts = Number(m.timestamp);
       this.noteRaw(m, ts);
+      this.detectCoarse(String(m.symbol), ts < 1e11 ? ts * 1000 : ts);
       if (!(price > 0) || !Number.isFinite(ts) || typeof m.symbol !== 'string') return;
       const vol = Number(m.volume ?? 0);
-      const t: Tick = { symbol: m.symbol, ts: ts < 1e11 ? ts * 1000 : ts, price, volume: Number.isFinite(vol) ? vol : 0 };
+      const at = this.o.now(), upstreamMs = ts < 1e11 ? ts * 1000 : ts;
+      const t: Tick = { symbol: m.symbol, ts: this.coarse.has(m.symbol) ? at : upstreamMs, price, volume: Number.isFinite(vol) ? vol : 0 };
       for (const cb of this.tickCbs) cb(t);
     } else if (m.event === 'subscribe-status' && Array.isArray(m.fails) && m.fails.length) {
       const names = (m.fails as Array<{ symbol?: string }>).map((f) => f.symbol).filter(Boolean).join(',');
@@ -102,13 +104,27 @@ export class TwelveDataFeed implements FeedAdapter {
     }
   }
 
+  /**
+   * Observed on the real feed: the `timestamp` of price events is sometimes quantized to the minute (many ticks, one timestamp,
+   * arriving up to 60 s after it). Trusting it would make every repeated price look like a duplicate, freeze "last tick time",
+   * and put open/close ordering at the mercy of arrival order. When a symbol shows that pattern we stamp its ticks with the
+   * arrival time instead (sticky per symbol), and say so in debug(). Genuine second-resolution feeds never trip this
+   * (5 events spanning 4 s+ with a single timestamp, or 20 events spanning 10 s+ with at most 3 distinct timestamps).
+   */
+  private coarse = new Set<string>(); private seen = new Map<string, Array<{ ts: number; at: number }>>();
+  private detectCoarse(symbol: string, tsMs: number): void {
+    if (this.coarse.has(symbol)) return;
+    const a = this.seen.get(symbol) ?? []; a.push({ ts: tsMs, at: this.o.now() }); if (a.length > 20) a.shift(); this.seen.set(symbol, a);
+    const distinct = new Set(a.map((x) => x.ts)).size, span = a[a.length - 1].at - a[0].at;
+    if ((a.length >= 5 && distinct === 1 && span >= 4000) || (a.length >= 20 && distinct <= 3 && span >= 10_000)) { this.coarse.add(symbol); this.seen.delete(symbol); }
+  }
   private rawCount = 0; private rawRecent: Array<{ symbol: string; timestamp: unknown; at: number }> = [];
   private noteRaw(m: Record<string, unknown>, ts: number): void { this.rawCount++; this.rawRecent.push({ symbol: String(m.symbol), timestamp: ts, at: this.o.now() }); if (this.rawRecent.length > 40) this.rawRecent.shift(); }
   /** Market data only, never credentials: lets a deploy be checked from outside (is upstream timestamp resolution 1 s or coarser?). */
   debug(): Record<string, unknown> {
     const by = new Map<string, Array<{ timestamp: unknown; at: number }>>(); for (const r of this.rawRecent) { const a = by.get(r.symbol) ?? []; a.push(r); by.set(r.symbol, a); }
     const per: Record<string, unknown> = {}; for (const [k, a] of by) per[k] = { events: a.length, distinctTimestamps: new Set(a.map((x) => x.timestamp)).size, lastTimestamp: a[a.length - 1].timestamp, lastTimestampLagMs: a[a.length - 1].at - Number(a[a.length - 1].timestamp) * (Number(a[a.length - 1].timestamp) < 1e11 ? 1000 : 1) };
-    return { priceEvents: this.rawCount, recent: per };
+    return { priceEvents: this.rawCount, coarseTimestampSymbols: [...this.coarse], recent: per };
   }
 
   subscribe(symbols: string[]): void { const fresh = symbols.filter((s) => !this.subs.has(s)); fresh.forEach((s) => this.subs.add(s)); if (fresh.length) this.sendSub(fresh); }

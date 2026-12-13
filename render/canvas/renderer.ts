@@ -130,6 +130,7 @@ export class CanvasRenderer {
     // integrity marks: reconnect windows along the top edge
     for (let i = 0; i < f.offlineCount; i++) {
       const m = f.offline[i], w = Math.max(3, m.x1 - m.x0);
+      ctx.globalAlpha = 0.16; ctx.fillStyle = t.warnLine; ctx.fillRect(m.x0, 0, w, l.plotH); ctx.globalAlpha = 1; // tinted band for the whole window, not just a mark
       ctx.fillStyle = t.warnLine; ctx.fillRect(m.x0, 0, w, 3);
       if (w > 56) { ctx.fillStyle = t.warnText; ctx.fillStyle = t.warnFill; ctx.fillRect(m.x0, 3, Math.min(w, ctx.measureText(m.text).width + 10), 15); ctx.fillStyle = t.warnText; ctx.textAlign = 'left'; ctx.fillText(m.text, m.x0 + 5, 11); }
     }
@@ -159,8 +160,8 @@ export class CanvasRenderer {
     const { store: s, theme: t } = f, i = f.legend.index;
     if (!f.legend.show || i < 0 || i >= s.length) return;
     const o = s.open(i), h = s.high(i), l = s.low(i), c = s.close(i), up = c >= o, d = f.decimals + 1;
-    // Narrow plots: the status pill owns the top-right corner, so the legend drops below it and wraps to two rows.
-    const narrow = f.layout.plotW < 560; let x = 10, y = narrow ? 52 : 16, n = 0; ctx.textAlign = 'left';
+    // Narrow plots: the status pill owns the top-right corner, so the legend drops below it (and the integrity chip) and wraps to two rows.
+    const narrow = f.layout.plotW < 560; let x = 10, y = narrow ? 76 : 16, n = 0; ctx.textAlign = 'left';
     // Halo in the background colour keeps the legend readable over candles (it is an overlay, not a panel).
     const fillText = ctx.fillText.bind(ctx); ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = t.bg;
     const halo = (txt: string, tx: number, ty: number) => { ctx.strokeText(txt, tx, ty); fillText(txt, tx, ty); };

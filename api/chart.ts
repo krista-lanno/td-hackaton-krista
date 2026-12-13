@@ -2,7 +2,7 @@ import { Engine } from '../core/engine';
 import { AnnotationStore, validateAnnotation, type Annotation, type AnnotationInput } from '../core/annotations';
 import { crosshairAt, NO_CROSSHAIR, type Crosshair } from '../core/crosshair';
 import { decimalsForStep, formatDuration, formatPrice, UTC, type TzOffset } from '../core/format';
-import { gapPolicyFor, type GapPolicy } from '../core/integrity';
+import { gapPolicyFor, staleMsFor, type GapPolicy } from '../core/integrity';
 import { rangeStats } from '../core/stats';
 import { measure as measureRange, type MeasureResult } from '../core/measure';
 import { fitRange, makePriceScale, niceTicks, yToPrice } from '../core/price-scale';
@@ -18,7 +18,8 @@ import type { FeedAdapter, ResyncCapable, StatusEvent } from '../adapters/feed';
 
 export interface ChartOptions {
   symbol: string; timeframe?: Timeframe; theme: Theme; tzOffset?: TzOffset; feed?: FeedAdapter; /** A policy, or a function of the symbol. Default: gapPolicyFor(symbol) (crypto and SIM never close, others use a weekend/long-hole heuristic). */ gapPolicy?: GapPolicy | ((symbol: string) => GapPolicy);
-  staleMs?: number; maxBars?: number; log?: boolean;
+  /** Milliseconds without a tick before the feed counts as stale. A number, or a function of the symbol. Default: staleMsFor(symbol). */
+  staleMs?: number | ((symbol: string) => number); maxBars?: number; log?: boolean;
   /** 'none' captures all touch gestures (default). 'pan-y' lets the page scroll vertically when the chart is embedded in a long page. */
   touchAction?: 'none' | 'pan-y';
   /** true: human annotations are not stored locally, only emitted ('annotate') so a server can echo them back via applyAnnotation(). */
@@ -152,7 +153,7 @@ export class Chart {
   getSnapshot(): Snapshot {
     const ts = this.ts, vr = visibleRange(ts, this.store.length);
     return {
-      symbol: this.symbol, timeframe: this.tf, bars: this.store.length, connection: this.engine.integrity.state(this.now(), this.opts.staleMs), state: this.stateMsg?.kind ?? 'ready',
+      symbol: this.symbol, timeframe: this.tf, bars: this.store.length, connection: this.engine.integrity.state(this.now(), this.staleMs()), state: this.stateMsg?.kind ?? 'ready',
       viewport: { fromT: this.store.length ? timeAtIndex(this.store, indexAtX(ts, 0)) : 0, toT: this.store.length ? timeAtIndex(this.store, indexAtX(ts, this.layout.plotW)) : 0, bars: Math.max(0, vr.last - vr.first + 1), followLive: this.view.followLive },
       crosshair: this.crosshair.active ? { time: this.crosshair.time, price: this.crosshair.price } : null,
       last: this.store.length ? { ...this.store.bar(this.store.length - 1) } : null, range: ((r) => (r ? { open: r.open, close: r.close, changePct: r.changePct } : null))(rangeStats(this.store, vr.first, vr.last)), measure: this.meas.result, integrity: { ...this.engine.integrity.counters }, annotations: this.annotationList(),
@@ -282,12 +283,23 @@ export class Chart {
     else this.stateMsg = { kind: 'empty', text: 'No data yet. Waiting for the first ticks.' };
     this.ui.setMessage(this.stateMsg);
   }
-  private conn() { return this.engine.integrity.state(this.now(), this.opts.staleMs ?? 5000); }
+  private staleMs(): number { const o = this.opts.staleMs; return typeof o === 'function' ? o(this.symbol) : o ?? staleMsFor(this.symbol); }
+  private conn() { return this.engine.integrity.state(this.now(), this.staleMs()); }
   private updatePill(): void {
     const st = this.conn(), last = this.engine.integrity.lastTickAt, age = last === null ? null : (this.now() - last) / 1000;
     const ageTxt = age === null ? '' : age < 90 ? `${age.toFixed(age < 10 ? 1 : 0)}s` : formatDuration(age * 1000);
     const text = st === 'live' ? `Live · ${ageTxt}` : st === 'stale' ? `Stale · last tick ${ageTxt} ago` : st === 'reconnecting' ? 'Reconnecting…' : st === 'connecting' ? 'Connecting…' : st === 'error' ? 'Feed error' : 'Closed';
-    this.ui.setPill(st, text, this.reduced); this.ui.layout(this.layout.plotW); this.emit('status', { state: st, text });
+    this.ui.setPill(st, text, this.reduced); this.updateChip(); this.ui.layout(this.layout.plotW); this.emit('status', { state: st, text });
+  }
+  private chipKey = '';
+  private updateChip(): void {
+    const ig = this.engine.integrity, c = ig.counters, len = this.store.length, key = `${ig.version}|${this.store.version}|${this.tf}`;
+    if (key === this.chipKey) return; this.chipKey = key;
+    let missing = 0; if (len > 1) for (const g of this.engine.gaps(this.tf, 0, len)) if (g.kind === 'missing') missing++;
+    const parts: string[] = [];
+    if (c.duplicates) parts.push(`${c.duplicates} dup`); if (c.outOfOrder) parts.push(`${c.outOfOrder} ooo`); const late = c.patches + c.inserts; if (late) parts.push(`${late} late`);
+    if (missing) parts.push(`${missing} gap${missing > 1 ? 's' : ''}`); if (c.reconnects) parts.push(`${c.reconnects} reconnect${c.reconnects > 1 ? 's' : ''}`);
+    this.ui.setChip(parts.join(' · '));
   }
   private tickClock(): void { this.updatePill(); this.dirtyS = this.dirtyS || this.conn() !== 'live'; this.dirtyO = true; this.request(); }
   private reportView(): void {

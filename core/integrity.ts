@@ -32,6 +32,9 @@ export function classifyGap(g: Gap, tfMs: number, p: GapPolicy): ClassifiedGap {
   return { ...g, kind };
 }
 
+/** Quiet real symbols (FX at off-hours, thin equities) legitimately tick every few seconds, so live feeds get a longer stale threshold than the 1 Hz simulator. */
+export function staleMsFor(symbol: string): number { return symbol.startsWith('SIM:') ? 5000 : 20_000; }
+
 export interface FeedStatusLike { status: string; at: number; detail?: string }
 export type ConnectionState = 'live' | 'stale' | 'reconnecting' | 'connecting' | 'closed' | 'error';
 export function connectionState(status: FeedStatusLike | null, lastTickAt: number | null, now: number, staleMs = 5000): ConnectionState {
