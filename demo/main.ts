@@ -15,13 +15,15 @@ const themes = theme.themes as unknown as Record<'dark' | 'light', Theme>;
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 // ---- theme: follows prefers-color-scheme, manual toggle persists ----
+const ICON_SUN = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.5 1.5M14.2 14.2l1.5 1.5M4.3 15.7l1.5-1.5M14.2 5.8l1.5-1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const ICON_MOON = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 const mq = matchMedia('(prefers-color-scheme: light)');
 let mode: 'dark' | 'light' = (store.get('theme') as 'dark' | 'light' | null) ?? (mq.matches ? 'light' : 'dark');
 function applyTheme(chart?: Chart): void {
   const t = themes[mode], s = document.documentElement.style;
   s.setProperty('--bg', t.bg); s.setProperty('--text', t.text); s.setProperty('--muted', t.textMuted); s.setProperty('--border', t.border); s.setProperty('--accent', t.accent); s.setProperty('--accentText', t.accentText); s.setProperty('--focus', t.focus); s.setProperty('--up', t.up); s.setProperty('--warn', t.warnLine);
   document.documentElement.style.colorScheme = mode;
-  const b = $('theme'); b.textContent = mode === 'dark' ? '☀' : '☾'; b.setAttribute('aria-label', mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+  const b = $('theme'); b.innerHTML = mode === 'dark' ? ICON_SUN : ICON_MOON; b.setAttribute('aria-label', mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
   chart?.setTheme(t);
 }
 
@@ -42,7 +44,7 @@ $('theme').addEventListener('click', () => { mode = mode === 'dark' ? 'light' : 
 // ---- timeframe control ----
 const tfBox = $('tf'); let curTf: Timeframe = init.tf, curSymbol = init.symbol;
 for (const tf of TIMEFRAMES) { const b = document.createElement('button'); b.type = 'button'; b.textContent = tf; b.dataset.tf = tf; b.setAttribute('aria-pressed', String(tf === curTf)); b.setAttribute('aria-label', `Timeframe ${tf}`); tfBox.append(b); }
-function syncTf(): void { for (const b of tfBox.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tf === curTf)); store.set('tf', curTf); history.replaceState(null, '', `#${encodeURIComponent(curSymbol)}@${curTf}`); }
+function syncTf(): void { tfBox.style.setProperty('--i', String(TIMEFRAMES.indexOf(curTf))); for (const b of tfBox.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tf === curTf)); store.set('tf', curTf); history.replaceState(null, '', `#${encodeURIComponent(curSymbol)}@${curTf}`); }
 tfBox.addEventListener('click', (e) => { const tf = (e.target as HTMLElement).closest('button')?.dataset.tf as Timeframe | undefined; if (tf) { curTf = tf; chart.setTimeframe(tf); syncTf(); } });
 chart.on('timeframe', (tf) => { curTf = tf; syncTf(); });
 syncTf();
@@ -73,9 +75,10 @@ chart.on('annotation:remove', (id) => serverFeed.send({ type: 'remove_annotation
 
 // ---- headline price (4 Hz max, never touches layout: fixed ch width) ----
 const fmt = (v: number, ref: number) => v.toFixed(ref >= 1000 ? 2 : ref >= 10 ? 3 : 5);
+const grouped = (s: string) => { const [a, b] = s.split('.'); return a.replace(/\B(?=(\d{3})+$)/g, ',') + (b !== undefined ? '.' + b : ''); };
 setInterval(() => {
   const s = chart.getSnapshot(); if (!s.last) return; const p = s.last.c;
-  $('price').textContent = fmt(p, p);
+  $('price').textContent = grouped(fmt(p, p));
   const ch = $('change'); if (s.range) { const up = s.range.changePct >= 0; ch.textContent = `${up ? '▲' : '▼'} ${up ? '+' : ''}${s.range.changePct.toFixed(2)}% in view`; ch.style.color = up ? themes[mode].upText : themes[mode].downText; }
 }, 250);
 
@@ -106,5 +109,8 @@ if (DEBUG && probe) {
   const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
   void import('./debug').then((m) => m.mountDebug({ chart, probe, scratch: (el) => createChart(el, { symbol: curSymbol, timeframe: curTf, theme: themes[mode], feed: new ServerFeed({ url: wsUrl, httpBase: location.origin }), tzOffset: tz }) }));
 }
+
+// The canvas draws with Familjen Grotesk: repaint once the faces have arrived so the first frame does not stay in the fallback.
+void Promise.all(['400 11.5px "Familjen Grotesk"', '500 12px "Familjen Grotesk"', '600 12px "Familjen Grotesk"'].map((f) => document.fonts.load(f))).then(() => chart.setTheme(themes[mode])).catch(() => { /* fallback face stays */ });
 
 addEventListener('pagehide', () => chart.destroy(), { once: true });

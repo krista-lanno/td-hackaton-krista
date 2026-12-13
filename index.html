@@ -14,13 +14,12 @@
   <header class="top">
     <div class="quote" aria-live="off">
       <div class="symbol" id="symbol-name">—</div>
-      <div class="price" id="price">—</div>
-      <div class="change" id="change"></div>
+      <div class="row"><div class="price" id="price">—</div><div class="change" id="change"></div></div>
     </div>
     <div class="toolbar" role="toolbar" aria-label="Chart controls">
       <label class="visually-hidden" for="symbol-picker">Symbol</label>
       <select id="symbol-picker" class="control"></select>
-      <div class="segmented" id="tf" role="group" aria-label="Timeframe"></div>
+      <div class="segmented" id="tf" role="group" aria-label="Timeframe"><i class="thumb" aria-hidden="true"></i></div>
       <button class="control icon" id="theme" type="button"></button>
     </div>
   </header>

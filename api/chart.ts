@@ -326,7 +326,7 @@ export class Chart {
     if (this.resizePending) {
       this.resizePending = false; const dpr = Math.min(3, window.devicePixelRatio || 1), w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
       if (w !== l.width || h !== l.height || dpr !== l.dpr) {
-        l.width = w; l.height = h; l.dpr = dpr; l.axisH = 26;
+        l.width = w; l.height = h; l.dpr = dpr; l.axisH = this.renderer.axisH;
         for (const c of [this.cs, this.co]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
         this.dirtyS = this.dirtyO = true;
       }
