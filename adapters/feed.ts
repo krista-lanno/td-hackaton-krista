@@ -14,3 +14,6 @@ export interface FeedAdapter {
   history(symbol: string, tf: Timeframe, opts: { from?: number; to?: number; limit?: number }): Promise<Bar[]>;
   close(): void;
 }
+
+/** Optional capability: the server tells us it backfilled a window, so the consumer should re-fetch history from `from`. */
+export interface ResyncCapable { onResync(cb: (tf: Timeframe, from: number) => void): () => void }

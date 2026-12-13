@@ -38,11 +38,11 @@ describe('FaultInjector', () => {
     const { fi, ticks, st, step } = setup(); step(3); const before = ticks.length; fi.dropConnection(2500); step(2);
     expect(ticks.length).toBe(before); expect(st).toContain('reconnecting'); step(2); expect(st[st.length - 1]).toBe('live'); expect(ticks.length).toBeGreaterThan(before);
   });
-  it('duplicates, out of order, late patch, skip, high volume', () => {
+  it('duplicates, out of order, late patch, skip, 50x message burst', () => {
     const { fi, ticks, step } = setup(); step(5); const n = ticks.length; fi.duplicateBurst(3); expect(ticks.length).toBe(n + 3);
     const eng = new Engine('AAPL', { clock: () => 1 }); ticks.forEach((t) => eng.push(t)); expect(eng.integrity.counters.duplicates).toBe(3);
     fi.outOfOrderBurst(3); step(3); const tail = ticks.slice(-3).map((t) => t.ts); expect(tail).toEqual([...tail].sort((a, b) => b - a));
-    fi.highVolume(50, 1); step(1); expect(ticks[ticks.length - 1].volume).toBeGreaterThanOrEqual(50);
+    const b0 = ticks.length; fi.burst(50, 2); step(1); expect(ticks.length - b0).toBe(50);
     const m = ticks.length; fi.skipInterval(2500); step(2); expect(ticks.length).toBe(m);
     fi.close(); expect(vi.getTimerCount()).toBe(0);
   });

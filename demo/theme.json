@@ -41,7 +41,9 @@
       "agentLine": "rgba(237,237,232,0.85)",
       "agentFill": "rgba(237,237,232,0.07)",
       "humanFill": "rgba(197,249,252,0.10)",
-      "dim": 0.45
+      "dim": 0.55,
+      "onUp": "#1D0C13",
+      "onDown": "#1D0C13"
     },
     "light": {
       "name": "light",
@@ -72,7 +74,9 @@
       "agentLine": "#5320C0",
       "agentFill": "rgba(83,32,192,0.08)",
       "humanFill": "rgba(12,143,151,0.12)",
-      "dim": 0.45
+      "dim": 0.55,
+      "onUp": "#1D0C13",
+      "onDown": "#EDEDE8"
     }
   }
 }

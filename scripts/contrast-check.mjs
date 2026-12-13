@@ -17,6 +17,7 @@ export function checkTheme(t) {
   // t.border is a decorative hairline between regions. No control depends on it: selected = accent fill, unselected = 4.5:1 text. Intentionally unchecked.
   x('main', t.text); x('muted', t.textMuted); x('up', t.upText); x('down', t.downText);
   x('on accent', t.accentText, t.accent); x('aqua on accent', t.accentAltText, t.accent); x('on warn pill', t.warnText, t.warnFill);
+  add('on up (last price tag)', contrast(flatten(t.onUp, bg), flatten(t.up, bg)), 4.5); add('on down (last price tag)', contrast(flatten(t.onDown, bg), flatten(t.down, bg)), 4.5);
   const up = flatten(t.up, bg), down = flatten(t.down, bg);
   add('up vs down luminance ratio', contrast(up, down), 1.5);
   for (const k of ['deuteranopia', 'protanopia', 'tritanopia']) add(`up vs down deltaE (${k})`, deltaE(simulate(up, k), simulate(down, k)), 25);

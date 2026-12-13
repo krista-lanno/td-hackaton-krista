@@ -1,7 +1,7 @@
 import type { Bar, Tick, Timeframe } from '../core/types';
 import type { FeedAdapter, StatusEvent } from './feed';
 
-export type FaultKind = 'drop' | 'duplicates' | 'outOfOrder' | 'latePatch' | 'skip' | 'highVolume';
+export type FaultKind = 'drop' | 'duplicates' | 'outOfOrder' | 'latePatch' | 'skip' | 'burst';
 
 /**
  * Wraps ANY FeedAdapter (mock or real) and injects faults on the delivery side, so the demo can break the feed on demand
@@ -16,8 +16,9 @@ export class FaultInjector implements FeedAdapter {
   private skipUntil = 0;
   private holdN = 0;
   private held: Tick[] = [];
-  private volLeft = 0;
-  private volMult = 1;
+  private burstUntil = 0;
+  private burstMult = 1;
+  private rng = 12345;
   private timers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(private readonly inner: FeedAdapter, private readonly now: () => number = Date.now) {
@@ -38,14 +39,17 @@ export class FaultInjector implements FeedAdapter {
   latePatch(symbol: string, price: number, ageMs = 3 * 60_000): void { this.deliver({ symbol, ts: this.now() - ageMs, price, volume: 1 }); }
   /** Silently stop delivering for ms (no status change): leaves a hole and makes the feed go stale. */
   skipInterval(ms = 90_000): void { this.skipUntil = this.now() + ms; }
-  /** The next n ticks carry mult x volume. */
-  highVolume(mult = 50, n = 20): void { this.volMult = mult; this.volLeft = n; }
+  /** Message-rate burst: for `seconds`, every real tick is followed by mult-1 extra ticks spread over the next second (50x the normal rate). */
+  burst(mult = 50, seconds = 3): void { this.burstMult = mult; this.burstUntil = this.now() + seconds * 1000; }
 
   private onUp(t: Tick): void {
     const now = this.now();
     if (now < this.dropUntil || now < this.skipUntil) return;
     this.recent.push(t); if (this.recent.length > 200) this.recent.shift();
-    if (this.volLeft > 0) { this.volLeft--; t = { ...t, volume: (t.volume ?? 1) * this.volMult }; }
+    if (now < this.burstUntil) {
+      let p = t.price;
+      for (let k = 1; k < this.burstMult; k++) { this.rng = (Math.imul(this.rng, 1664525) + 1013904223) >>> 0; p = +(p * (1 + ((this.rng / 4294967296) - 0.5) * 0.0004)).toPrecision(8); this.deliver({ symbol: t.symbol, ts: t.ts + Math.floor((k * 1000) / this.burstMult), price: p, volume: 1 }); }
+    }
     if (this.holdN > 0) {
       this.held.push(t);
       if (this.held.length >= this.holdN) { const out = this.held.reverse(); this.held = []; this.holdN = 0; for (const x of out) this.deliver(x); }

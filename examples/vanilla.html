@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vanilla example: no framework, no server</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1D0C13; color: #EDEDE8; font: 14px system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; gap: 8px; padding: 8px; }
+  #chart { min-height: 0; }
+</style>
+</head>
+<body>
+<div>Plain HTML + the library + the built-in MockFeed. No server, no framework. <a style="color:#C5F9FC" href="/demo">Full demo</a></div>
+<div id="chart"></div>
+<script type="module">
+  import { createChart, MockFeed } from '../api/index.ts';
+  const dark = { name: 'dark', bg: '#1D0C13', text: '#EDEDE8', textMuted: 'rgba(237,237,232,0.70)', grid: 'rgba(237,237,232,0.08)', border: 'rgba(237,237,232,0.18)', up: '#C5F9FC', upText: '#C5F9FC', down: '#cf599c', downText: '#cf599c', onUp: '#1D0C13', onDown: '#1D0C13', accent: '#5320C0', accentText: '#EDEDE8', accentAltText: '#C5F9FC', focus: '#C5F9FC', crosshair: 'rgba(237,237,232,0.55)', live: '#C5F9FC', warnFill: '#4F032E', warnText: '#EDEDE8', warnLine: '#cf599c', hatch: 'rgba(207,89,156,0.75)', closure: 'rgba(237,237,232,0.30)', flash: 'rgba(197,249,252,0.45)', measureFill: 'rgba(83,32,192,0.38)', measureLine: '#C5F9FC', humanLine: '#C5F9FC', agentLine: 'rgba(237,237,232,0.85)', agentFill: 'rgba(237,237,232,0.07)', humanFill: 'rgba(197,249,252,0.10)', dim: 0.55 };
+  const chart = createChart(document.getElementById('chart'), { symbol: 'EUR/USD', timeframe: '1m', theme: dark, feed: new MockFeed() });
+  addEventListener('pagehide', () => chart.destroy());
+</script>
+</body>
+</html>

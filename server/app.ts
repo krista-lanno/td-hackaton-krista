@@ -24,7 +24,7 @@ export function createApp(o: AppOptions): App {
       if (url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end('{"ok":true}'); return; }
       if (await handleApi(req, res, url, { hub: o.hub, writeToken: o.writeToken, now })) return;
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { allow: 'GET, HEAD' }).end(); return; }
-      let rel: string; try { rel = normalize(decodeURIComponent(url.pathname)); } catch { res.writeHead(400).end(); return; }
+      let rel: string; try { rel = normalize(decodeURIComponent(url.pathname === '/demo' ? '/' : url.pathname)); } catch { res.writeHead(400).end(); return; }
       if (rel.endsWith('/') || rel === '.' || rel === '') rel = join(rel, 'index.html');
       const file = join(root, rel.replace(/^([/\\])+/, ''));
       if (!file.startsWith(root)) { res.writeHead(403).end(); return; }

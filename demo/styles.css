@@ -1,0 +1,30 @@
+/* One spacing scale (4/8/12/16), one radius (8), one type scale (12/14/20/32), system font stack (no web-font shift). Colours come from demo/theme.json via CSS variables. */
+:root { --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --radius: 8px; --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color-scheme: dark light; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.4 var(--font); -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+.app { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--s3); padding: max(var(--s3), env(safe-area-inset-top)) max(var(--s3), env(safe-area-inset-right)) max(var(--s3), env(safe-area-inset-bottom)) max(var(--s3), env(safe-area-inset-left)); }
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s3) var(--s4); }
+.quote { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) var(--s3); min-width: 0; }
+.symbol { font-size: 20px; font-weight: 600; }
+.price { font: 600 32px/1.1 var(--mono); font-variant-numeric: tabular-nums; min-width: 8ch; }
+.change { font: 14px var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.toolbar { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.control, .segmented button, .harness button { min-height: 44px; min-width: 44px; border-radius: var(--radius); border: 0; box-shadow: inset 0 0 0 1px var(--border); background: transparent; color: var(--text); font: inherit; padding: 0 var(--s3); cursor: pointer; }
+select.control { padding-right: var(--s2); max-width: 46vw; }
+.icon { display: inline-grid; place-items: center; padding: 0; }
+.segmented { display: inline-flex; gap: var(--s1); }
+.segmented button { padding: 0 var(--s3); font-variant-numeric: tabular-nums; }
+.segmented button[aria-pressed="true"] { background: var(--accent); color: var(--accentText); box-shadow: none; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.stage { min-height: 0; display: grid; place-items: stretch; }
+.frame { min-height: 0; min-width: 0; margin: 0 auto; width: 100%; transition: width .2s ease; }
+.frame.mobile { width: 390px; max-width: 100%; max-height: 740px; box-shadow: 0 0 0 1px var(--border); border-radius: var(--radius); overflow: hidden; align-self: center; height: 100%; }
+.chart { width: 100%; height: 100%; box-shadow: inset 0 0 0 1px var(--border); border-radius: var(--radius); overflow: hidden; }
+.harness { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding-top: var(--s1); }
+.harness-title { font-size: 12px; color: var(--muted); margin-right: var(--s2); }
+.harness button { font-size: 12px; min-height: 44px; }
+.harness button[aria-pressed="true"] { background: var(--accent); color: var(--accentText); box-shadow: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 520px) { .price { font-size: 28px; } .toolbar { width: 100%; } .segmented { flex: 1; } .segmented button { flex: 1; padding: 0; } select.control { flex: 1 1 100%; max-width: none; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
