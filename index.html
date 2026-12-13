@@ -26,16 +26,17 @@
   </header>
   <main class="stage" id="stage"><div class="frame" id="frame"><div class="chart" id="chart"></div></div></main>
   <aside class="harness" id="harness" hidden aria-label="Fault injection">
-    <span class="harness-title">Break the feed</span>
+    <span class="harness-title">Break the real feed</span>
     <button type="button" data-fault="drop">Drop connection</button>
-    <button type="button" data-fault="dup">Duplicate burst</button>
-    <button type="button" data-fault="ooo">Out-of-order burst</button>
-    <button type="button" data-fault="late">Late patch</button>
+    <button type="button" data-fault="duplicate">Duplicate burst</button>
+    <button type="button" data-fault="out_of_order">Out-of-order burst</button>
+    <button type="button" data-fault="late_patch">Late patch</button>
     <button type="button" data-fault="skip">Skip an interval</button>
     <button type="button" data-fault="burst">50x burst</button>
     <button type="button" data-fault="tf">Next timeframe</button>
     <button type="button" data-fault="resize">Resize</button>
     <button type="button" data-fault="mobile" aria-pressed="false">Mobile viewport</button>
+    <span class="harness-note" id="harness-note" role="status" aria-live="polite"></span>
   </aside>
 </div>
 <script type="module" src="/demo/main.ts"></script>

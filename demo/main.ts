@@ -1,8 +1,7 @@
 import theme from './theme.json';
 import { createChart, type Chart } from '../api/index';
 import { ServerFeed } from '../adapters/server-feed';
-import { FaultInjector } from '../adapters/fault-injector';
-import { TIMEFRAMES, TF_MS, type Timeframe } from '../core/types';
+import { TIMEFRAMES, type Timeframe } from '../core/types';
 import type { Annotation } from '../core/annotations';
 import type { Theme } from '../render/theme';
 
@@ -22,12 +21,12 @@ function applyTheme(chart?: Chart): void {
   chart?.setTheme(t);
 }
 
-// ---- feed: our server only (the vendor key never reaches the browser); the fault injector wraps it for the demo ----
+// ---- feed: our server only (the vendor key never reaches the browser) ----
 const serverFeed = new ServerFeed({ url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`, httpBase: location.origin });
-const feed = new FaultInjector(serverFeed);
+const feed = serverFeed; // faults are injected on the SERVER (POST /api/debug/fault), so every viewer and agent sees the same thing
 const pickInitial = (): { symbol: string; tf: Timeframe } => {
   const h = decodeURIComponent(location.hash.slice(1)).split('@'); const tf = (h[1] ?? store.get('tf') ?? '1m') as Timeframe;
-  return { symbol: h[0] || store.get('symbol') || 'SIM:BTC/USD', tf: TIMEFRAMES.includes(tf) ? tf : '1m' };
+  return { symbol: h[0] || store.get('symbol') || 'BTC/USD', tf: TIMEFRAMES.includes(tf) ? tf : '1m' };
 };
 const init = pickInitial();
 const tz = (t: number) => -new Date(t).getTimezoneOffset();
@@ -50,12 +49,10 @@ let annotations = new Map<string, Annotation>();
 serverFeed.onMessage((m) => {
   if (m.type === 'hello' && picker.options.length === 0) {
     const list = m.symbols as Array<{ symbol: string; kind: string }>;
-    for (const [label, kind] of [['Live (Twelve Data)', 'live'], ['Simulated', 'simulated']] as const) {
-      const items = list.filter((s) => s.kind === kind); if (!items.length) continue;
-      const g = document.createElement('optgroup'); g.label = label;
-      for (const s of items) { const o = document.createElement('option'); o.value = s.symbol; o.textContent = s.symbol.replace(/^SIM:/, '') + (kind === 'simulated' ? ' (sim)' : ''); g.append(o); }
-      picker.append(g);
-    }
+    const live = list.filter((x) => x.kind === 'live'), mock = list.filter((x) => x.kind !== 'live');
+    const add = (parent: HTMLElement, items: typeof list) => { for (const x of items) { const o = document.createElement('option'); o.value = x.symbol; o.textContent = x.symbol.replace(/^SIM:/, ''); parent.append(o); } };
+    add(picker, live);
+    if (mock.length) { const g = document.createElement('optgroup'); g.label = 'Mock feed (dev)'; add(g, mock); picker.append(g); }
     if (![...picker.options].some((o) => o.value === curSymbol)) { curSymbol = list[0]?.symbol ?? curSymbol; chart.setSymbol(curSymbol); syncTf(); }
     picker.value = curSymbol; $('symbol-name').textContent = curSymbol.replace(/^SIM:/, '');
   } else if (m.type === 'annotations' && m.symbol === curSymbol) { annotations = new Map((m.list as Annotation[]).map((a) => [a.id, a])); chart.setAnnotations([...annotations.values()]); }
@@ -82,16 +79,18 @@ setInterval(() => {
 if (location.pathname.replace(/\/$/, '') === '/demo' || q.has('harness')) {
   $('harness').hidden = false;
   const frame = $('frame'); let sizeStep = 0;
-  const lastPrice = () => chart.getSnapshot().last?.c ?? 100;
+  const note = $('harness-note');
+  const fault = async (action: string): Promise<void> => {
+    try {
+      const r = await fetch('/api/debug/fault', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, symbol: curSymbol, timeframe: curTf }) });
+      const j = await r.json().catch(() => null) as { detail?: string; error?: { message?: string } } | null;
+      note.textContent = r.ok ? (j?.detail ?? 'done') : (j?.error?.message ?? `failed (${r.status})`);
+    } catch { note.textContent = 'could not reach the server'; }
+  };
   $('harness').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
     switch (b.dataset.fault) {
-      case 'drop': feed.dropConnection(4000); break;
-      case 'dup': feed.duplicateBurst(12); break;
-      case 'ooo': feed.outOfOrderBurst(6); break;
-      case 'late': feed.latePatch(curSymbol, lastPrice() * 1.0006, 3 * 60_000); break;
-      case 'skip': feed.skipInterval(Math.min(TF_MS[curTf] * 2 + 5000, 11 * 60_000)); break;
-      case 'burst': feed.burst(50, 3); break;
+      case 'drop': case 'duplicate': case 'out_of_order': case 'late_patch': case 'skip': case 'burst': void fault(b.dataset.fault); break;
       case 'tf': chart.setTimeframe(TIMEFRAMES[(TIMEFRAMES.indexOf(curTf) + 1) % TIMEFRAMES.length]); break;
       case 'resize': sizeStep = (sizeStep + 1) % 3; frame.style.width = ['100%', '70%', '45%'][sizeStep]; break;
       case 'mobile': { const on = frame.classList.toggle('mobile'); b.setAttribute('aria-pressed', String(on)); break; }

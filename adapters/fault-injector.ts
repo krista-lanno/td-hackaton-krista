@@ -21,7 +21,7 @@ export class FaultInjector implements FeedAdapter {
   private rng = 12345;
   private timers = new Set<ReturnType<typeof setTimeout>>();
 
-  constructor(private readonly inner: FeedAdapter, private readonly now: () => number = Date.now) {
+  constructor(readonly inner: FeedAdapter, private readonly now: () => number = Date.now) {
     this.offUp.push(inner.onTick((t) => this.onUp(t)), inner.onStatus((s) => { if (this.now() >= this.dropUntil) this.emitStatus(s); }));
   }
 

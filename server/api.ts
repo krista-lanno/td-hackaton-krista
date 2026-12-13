@@ -2,14 +2,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Hub } from './hub';
 import { openapi, llmsTxt } from './docs';
-import { TIMEFRAMES, type Timeframe } from '../core/types';
+import { TF_MS, TIMEFRAMES, type Timeframe } from '../core/types';
 import { rangeStats } from '../core/stats';
 import { isoTime, formatDuration, formatPct } from '../core/format';
 import { validateAnnotation, type Annotation } from '../core/annotations';
 import type { Engine } from '../core/engine';
 import { staleMsFor } from '../core/integrity';
 
-export interface ApiCtx { hub: Hub; writeToken?: string; now: () => number }
+export interface ApiCtx { hub: Hub; writeToken?: string; now: () => number; debugFaults?: boolean }
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS', 'access-control-max-age': '600' };
 const send = (res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) => {
@@ -56,6 +56,10 @@ function integritySummary(e: Engine, tf: Timeframe, i0: number, i1: number, now:
 const integrityText = (i: ReturnType<typeof integritySummary>) =>
   `Feed ${i.feed_state}${i.last_tick_age_seconds !== null ? ` (last tick ${i.last_tick_age_seconds}s ago)` : ''}; ${i.missing_gap_count} missing gap(s), ${i.closure_gap_count} market closure(s), ${i.duplicates_dropped} duplicate(s) dropped, ${i.out_of_order} out-of-order, ${i.late_patches} late patch(es), ${i.reconnects} reconnect(s).`;
 
+const FAULT_LIMIT = new Map<string, { n: number; reset: number }>();
+const faultLimited = (ip: string, now: number): boolean => { let h = FAULT_LIMIT.get(ip); if (!h || now > h.reset) { h = { n: 0, reset: now + 60_000 }; FAULT_LIMIT.set(ip, h); } return ++h.n > 12; };
+const FAULTS = ['drop', 'duplicate', 'out_of_order', 'late_patch', 'skip', 'burst'] as const;
+
 export async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, ctx: ApiCtx): Promise<boolean> {
   const path = url.pathname;
   const isApi = path.startsWith('/api/') || path === '/openapi.json' || path === '/llms.txt';
@@ -69,6 +73,29 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
 
   if (req.method === 'GET' && path === '/openapi.json') { send(res, 200, openapi(base), { 'cache-control': 'public, max-age=300' }); return true; }
   if (req.method === 'GET' && path === '/llms.txt') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300', ...CORS }); res.end(llmsTxt(base)); return true; }
+
+  // Fault injection on the real stream. The faults are applied between the upstream feed and the hub, so the server engine, the agent API,
+  // the SSE events and every connected browser all see exactly the same problem. Bounded, rate limited, and switchable off (DEBUG_FAULTS=0).
+  if (req.method === 'POST' && path === '/api/debug/fault') {
+    if (!ctx.debugFaults) { fail(res, 404, 'not_found', 'Fault injection is disabled on this server'); return true; }
+    if (faultLimited(ip, now)) { fail(res, 429, 'rate_limited', 'Fault injection is limited to 12 per minute per client', undefined, { 'retry-after': '30' }); return true; }
+    let body: Record<string, unknown>; try { body = (await readBody(req)) as Record<string, unknown>; } catch (e) { fail(res, 400, (e as { code?: string }).code ?? 'invalid_json', (e as Error).message); return true; }
+    const action = String(body?.action), symbol = String(body?.symbol ?? '');
+    if (!(FAULTS as readonly string[]).includes(action)) { fail(res, 400, 'invalid_parameter', `action must be one of ${FAULTS.join(', ')}`, 'action'); return true; }
+    const g = hub.groupOf.get(symbol); if (!g?.faults) { fail(res, 404, 'unknown_symbol', `Unknown symbol "${symbol.slice(0, 40)}"`, 'symbol'); return true; }
+    const f = g.faults, tfMs = TF_MS[(TIMEFRAMES.includes(body.timeframe as Timeframe) ? body.timeframe : '1m') as Timeframe], last = hub.lastTick.get(symbol);
+    const ms = Math.min(Math.max(Number(body.ms) || 0, 0), 180_000); let detail = '';
+    switch (action) {
+      case 'drop': { const d = Math.min(ms || 4000, 15_000); f.dropConnection(d); detail = `connection dropped for ${d} ms, REST backfill follows on reconnect`; break; }
+      case 'duplicate': f.duplicateBurst(12); detail = 'last 12 ticks re-delivered'; break;
+      case 'out_of_order': f.outOfOrderBurst(6); detail = 'next 6 ticks will arrive reversed'; break;
+      case 'late_patch': { if (!last) { fail(res, 409, 'no_data', 'No tick seen yet for this symbol'); return true; } f.latePatch(symbol, +(last.price * 1.0006).toPrecision(8), 3 * 60_000); detail = 'a tick stamped 3 minutes ago was delivered'; break; }
+      case 'skip': { const d = Math.min(ms || tfMs * 2 + 5000, 180_000); f.skipInterval(d); detail = `delivery silently stopped for ${d} ms (no reconnect, no backfill)`; break; }
+      case 'burst': f.burst(50, 3); detail = 'message rate x50 for 3 s'; break;
+    }
+    ctx.hub.noteFault?.(symbol, action, detail);
+    send(res, 200, { ok: true, action, symbol, scope: 'server: all viewers and agents see it', detail }); return true;
+  }
 
   const symbolOf = (): Engine | null => {
     const s = q.get('symbol');

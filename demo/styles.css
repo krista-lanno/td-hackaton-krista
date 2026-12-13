@@ -28,3 +28,5 @@ select.control { padding-right: var(--s2); max-width: 46vw; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 520px) { .price { font-size: 28px; } .toolbar { width: 100%; } .segmented { flex: 1; } .segmented button { flex: 1; padding: 0; } select.control { flex: 1 1 100%; max-width: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.harness-note { font-size: 12px; color: var(--muted); flex: 1 1 100%; min-height: 16px; }

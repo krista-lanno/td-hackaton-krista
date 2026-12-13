@@ -2,9 +2,10 @@ import { Engine } from '../core/engine';
 import { gapPolicyFor, type GapPolicy } from '../core/integrity';
 import { TF_MS, TIMEFRAMES, type Tick, type Timeframe } from '../core/types';
 import type { FeedAdapter, StatusEvent } from '../adapters/feed';
+import type { FaultInjector } from '../adapters/fault-injector';
 import { validateAnnotation, type Annotation, type AnnotationInput } from '../core/annotations';
 
-export interface FeedGroup { id: string; kind: 'live' | 'simulated'; feed: FeedAdapter; symbols: string[] }
+export interface FeedGroup { id: string; kind: 'live' | 'simulated'; feed: FeedAdapter; symbols: string[]; /** Server-side fault injection point (wraps the feed, upstream of the hub). */ faults?: FaultInjector }
 export interface ViewReport {
   symbol: string; tf: Timeframe; fromT: number; toT: number; bars: number;
   crosshair: { t: number; price: number } | null; state: string; counters?: Record<string, number>;
@@ -43,6 +44,12 @@ export class Hub {
     }
   }
   stop(): void { for (const o of this.offs) o(); this.offs = []; for (const g of this.groups) g.feed.close(); for (const c of [...this.clients]) this.clients.delete(c); }
+
+  /** Tell everyone a fault was injected (so it is never mistaken for a real outage) and keep it in the log. */
+  noteFault(symbol: string, action: string, detail: string): void {
+    this.log(`fault injected: ${action} on ${symbol}`);
+    for (const c of this.clients) c.send({ type: 'fault', symbol, action, detail, at: this.now() });
+  }
 
   private onTick(t: Tick): void {
     const e = this.engines.get(t.symbol); if (!e) return;
