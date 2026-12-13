@@ -30,7 +30,7 @@ export function mountDebug(o: DebugOptions): () => void {
     const skipped = Math.max(0, disp - drawn), idle = disp > 0 ? (skipped / disp) * 100 : 0;
     const avg = draws > 0 ? (p.drawMsTotal - last.p.drawMsTotal) / draws : 0;
     $('p-loop').innerHTML = row('display frames/s', fmt(disp, 0)) + row('chart drew/s', fmt(drawn, 1)) + row('skipped/s', fmt(skipped, 1), 'strong') + row('idle', `${fmt(idle, 0)}%`) + row('woke/s', fmt(wake, 1))
-      + row('bars in last draw', String(p.barsLast)) + row('draw ms avg / max', `${fmt(avg, 2)} / ${fmt(p.drawMsMax, 2)}`) + row('JS heap', heapMB() === null ? 'n/a (Chromium only)' : `${fmt(heapMB(), 1)} MB`);
+      + row('bars in last draw', String(p.barsLast)) + row('draw ms avg / max', `${fmt(avg, 2)} / ${fmt(p.drawMsMax, 2)}`) + row('JS heap (hint)', heapMB() === null ? 'n/a (Chromium only)' : `${fmt(heapMB(), 1)} MB`);
     const c = probe.counts(); $('p-res').innerHTML = KEYS.map(([k, label]) => row(label, String(c[k]))).join('');
     last = { t: now, d: displayFrames, p };
   };
@@ -39,31 +39,40 @@ export function mountDebug(o: DebugOptions): () => void {
   // ---- mount/destroy x50 ----
   const sleep = (ms: number) => new Promise<void>((r) => real.setTimeout(r, ms));
   const frames = (n: number) => new Promise<void>((r) => { let i = 0; const f = () => (++i >= n ? r() : real.raf(f)); real.raf(f); });
-  // Blink's wrappers need a second pass to go after V8's first, so collect twice with a pause; without exposed gc the heap numbers are only indicative.
+  // Heap numbers: performance.measureUserAgentSpecificMemory() is exact and GC-backed, but only exists on a cross-origin-isolated page (the server isolates ?debug pages).
+  // performance.memory is only a hint: it counts garbage that has not been swept yet, so it must not decide a verdict.
+  type Mem = { measureUserAgentSpecificMemory?: () => Promise<{ bytes: number }> };
+  const exactMem = (): boolean => !!(globalThis.crossOriginIsolated && (performance as unknown as Mem).measureUserAgentSpecificMemory);
+  const mem = async (): Promise<number | null> => { if (exactMem()) { try { return (await (performance as unknown as Mem).measureUserAgentSpecificMemory!()).bytes / 1048576; } catch { /* fall through */ } } return heapMB(); };
   const gc = async (): Promise<void> => { const g = (globalThis as unknown as { gc?: () => void }).gc; if (!g) return; g(); await sleep(80); g(); await sleep(80); };
   let running = false;
   const stress = async (): Promise<void> => {
-    if (running) return; running = true; const btn = $('p-stress') as HTMLButtonElement; btn.disabled = true; const out = $('p-result'); const N = 50, BATCH = 10;
+    if (running) return; running = true; const btn = $('p-stress') as HTMLButtonElement; btn.disabled = true; const out = $('p-result'); const N = 50;
+    const exact = exactMem(); let collected = 0; const gone = new Set<number>(); const registry = new FinalizationRegistry<number>((i) => { collected++; gone.add(i); });
     try {
       const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-9999px;top:0;width:640px;height:360px;visibility:hidden'; host.setAttribute('aria-hidden', 'true'); document.body.append(host);
       await sleep(200); await gc();
-      const before = probe.counts(), heaps: Array<number | null> = [heapMB()], t0 = performance.now();
-      for (let i = 0; i < N; i++) {
+      const before = probe.counts(), marks: Array<{ at: number; mb: number | null }> = [], t0 = performance.now();
+      const mark = async (at: number) => { out.textContent = `cycle ${at} / ${N}, measuring memory...`; await gc(); marks.push({ at, mb: await mem() }); };
+      // One cycle per helper call: the chart reference lives only inside it, so nothing in this (long-lived) async frame can pin the last chart and fake a leak.
+      const cycle = async (i: number): Promise<void> => {
         const el = document.createElement('div'); el.style.cssText = 'width:640px;height:360px'; host.append(el);
-        const c = o.scratch(el); await frames(2); await sleep(25 + (i % 3) * 15); // varied dwell, so some charts die mid-load and some after the first draw
+        const c = o.scratch(el); registry.register(c, i); await frames(2); await sleep(25 + (i % 3) * 15); // varied dwell, so some charts die mid-load and some after the first draw
         if (i % 2) c.setTimeframe('5m'); await frames(1);
         c.destroy(); el.remove();
-        out.textContent = `cycle ${i + 1} / ${N}`;
-        if ((i + 1) % BATCH === 0) { await sleep(150); await gc(); heaps.push(heapMB()); }
-      }
-      host.remove(); await sleep(500); await gc();
+      };
+      for (let i = 0; i < N; i++) { await cycle(i); out.textContent = `cycle ${i + 1} / ${N}`; if (i + 1 === 10) await mark(10); }
+      host.remove(); await sleep(500); await mark(N); await sleep(300);
       const after = probe.counts(), ms = performance.now() - t0, diff = KEYS.map(([k, label]) => ({ label, before: before[k], after: after[k], d: after[k] - before[k] }));
-      const zero = diff.every((x) => x.d === 0);
-      const hs = heaps.filter((h): h is number => h !== null), growth = hs.length >= 4 ? hs[hs.length - 1] - hs[hs.length - 3] : null; // the last 20 cycles: the first ones are JIT and cache warm-up, a leak would keep climbing
-      const stable = growth === null ? null : growth < Math.max(0.5, hs[hs.length - 3] * 0.05);
-      out.innerHTML = `<div class="prove-verdict ${zero && stable !== false ? 'pass' : 'fail'}">${zero ? 'PASS' : 'FAIL'}: ${N} charts mounted and destroyed in ${(ms / 1000).toFixed(1)} s</div><dl>${diff.map((x) => row(x.label, `${x.before} → ${x.after} (${x.d >= 0 ? '+' : ''}${x.d})`, x.d === 0 ? '' : 'bad')).join('')}${row('heap /10 cycles', hs.length ? hs.map((h) => h.toFixed(1)).join(' · ') + ' MB' : 'n/a')}${row('heap, last 20 cycles', stable === null ? 'n/a' : `${growth! >= 0 ? '+' : ''}${growth!.toFixed(2)} MB, ${stable ? 'flat' : 'growing'}${(globalThis as unknown as { gc?: unknown }).gc ? '' : ' (no forced GC: run Chrome with --js-flags=--expose-gc for exact)'}`)}</dl>`;
+      const zero = diff.every((x) => x.d === 0), forced = exact || !!(globalThis as unknown as { gc?: unknown }).gc;
+      const retained = forced ? N - collected : null; // charts the garbage collector could not free: a leak if > 0
+      const m10 = marks.find((m) => m.at === 10)?.mb ?? null, mEnd = marks[marks.length - 1].mb, growth = exact && m10 !== null && mEnd !== null ? mEnd - m10 : null;
+      const flat = growth === null ? null : growth < Math.max(0.5, (m10 as number) * 0.05);
+      const ok = zero && (retained === null || retained === 0) && flat !== false;
+      const memLine = marks.filter((m) => m.mb !== null).map((m) => `${m.mb!.toFixed(1)}`).join(' · ');
+      out.innerHTML = `<div class="prove-verdict ${ok ? 'pass' : 'fail'}">${ok ? 'PASS' : 'FAIL'}: ${N} charts mounted and destroyed in ${(ms / 1000).toFixed(1)} s</div><dl>${diff.map((x) => row(x.label, `${x.before} → ${x.after} (${x.d >= 0 ? '+' : ''}${x.d})`, x.d === 0 ? '' : 'bad')).join('')}${row('charts garbage-collected', retained === null ? `${collected} / ${N} so far (browser collects lazily)` : `${N - retained} / ${N}`, retained ? 'bad' : '')}${row(exact ? 'memory at 10 and 50 cycles' : 'JS heap at 10 and 50 (hint)', memLine ? memLine + ' MB' : 'n/a')}${row('memory, last 40 cycles', growth === null ? 'exact numbers need the ?debug page isolation' : `${growth >= 0 ? '+' : ''}${growth.toFixed(2)} MB, ${flat ? 'flat' : 'growing'}`)}</dl>`;
       out.scrollIntoView({ block: 'nearest' });
-      (window as unknown as { __proveResult?: unknown }).__proveResult = { zero, stable, diff, heaps, ms };
+      (window as unknown as { __proveResult?: unknown }).__proveResult = { zero, ok, retained, flat, exact, diff, marks, ms, missing: Array.from({ length: N }, (_, i) => i).filter((i) => !gone.has(i)) };
     } catch (e) { out.textContent = `error: ${(e as Error).message}`; } finally { btn.disabled = false; running = false; }
   };
   $('p-stress').addEventListener('click', () => void stress());

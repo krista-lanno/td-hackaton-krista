@@ -31,7 +31,9 @@ export function createApp(o: AppOptions): App {
       try {
         const body = await readFile(file);
         const hashed = /\/assets\//.test(file);
-        res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache', ...SEC });
+        // ?debug pages opt in to cross-origin isolation so performance.measureUserAgentSpecificMemory() works (exact, GC-backed heap numbers for the Prove it panel). Nothing else is isolated.
+        const iso = file.endsWith('index.html') && url.searchParams.has('debug') ? { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' } : {};
+        res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache', ...SEC, ...iso });
         res.end(req.method === 'HEAD' ? undefined : body);
       } catch {
         res.writeHead(404, { 'content-type': 'application/json', ...SEC }); res.end('{"error":{"code":"not_found","message":"Not found"}}');
