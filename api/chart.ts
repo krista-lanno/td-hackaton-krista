@@ -57,7 +57,7 @@ export class Chart {
   private crosshair: Crosshair = NO_CROSSHAIR; private touchCross = false;
   private meas: MeasureView = { active: false, i0: 0, p0: 0, i1: 0, p1: 0, result: null }; private measDone = false;
   private gutterChars = 6; private focusRing = false;
-  private stateMsg: ViewMessage = null; private loading = new Set<string>(); private failed = new Set<string>();
+  private stateMsg: ViewMessage = null; private loading = new Set<string>(); private failed = new Set<string>(); private loaded = new Set<string>();
   private feed?: FeedAdapter; private offFeed: Array<() => void> = []; private feedOwned = false;
   private lastStatus: StatusEvent | null = null; private windowStart = 0; private lastDropped = 0;
   private flashUntil = 0; private integritySeen = -1; private lastViewSent = '';
@@ -106,7 +106,7 @@ export class Chart {
     this.every(1000, () => this.tickClock());
     this.every(250, () => this.reportView());
     this.setStateForData();
-    if (opts.feed) this.attachFeed(opts.feed);
+    if (opts.feed) this.attachFeed(opts.feed); else if (opts.loader) void this.load(this.tf);
     this.request();
   }
 
@@ -115,10 +115,11 @@ export class Chart {
     if (this.destroyed) return;
     const anchor = tf === this.tf && !this.view.followLive && this.store.length ? timeAtIndex(this.store, indexAtX(this.ts, this.layout.plotW)) : null;
     this.engine.setHistory(tf, bars, isBackfill);
+    if (!isBackfill) this.loaded.add(`${this.symbol}|${tf}`);
     if (tf !== this.tf) return;
     const len = this.store.length;
     this.view = anchor !== null ? clampView({ ...this.view, rightEdge: indexAtTime(this.store, anchor) + 0.5 }, len, this.layout.plotW) : (this.view.followLive || len === bars.length ? initView(len) : this.view);
-    this.loading.delete(tf); this.failed.delete(tf); this.setStateForData(); this.markAll();
+    this.loading.delete(`${this.symbol}|${tf}`); this.failed.delete(`${this.symbol}|${tf}`); this.setStateForData(); this.markAll();
   }
   push(tick: Tick): void {
     if (this.destroyed || tick.symbol !== this.symbol) return;
@@ -142,7 +143,7 @@ export class Chart {
     this.clearMeasure(); this.setCrosshair(NO_CROSSHAIR); this.touchCross = false;
     const len = this.store.length;
     this.view = len === 0 ? initView(0) : wasLive ? initView(len) : retargetView(this.view, indexAtTime(this.store, rightTime), len, this.layout.plotW);
-    if (len === 0) void this.load(tf); else this.setStateForData();
+    if (!this.loaded.has(`${this.symbol}|${tf}`)) void this.load(tf); else this.setStateForData();
     this.emit('timeframe', tf); this.markAll();
   }
   setTheme(theme: Theme): void { this.theme = theme; this.sf.theme = this.of.theme = theme; this.ui.setTheme(theme); this.updatePill(); this.markAll(); }
@@ -170,7 +171,7 @@ export class Chart {
   setSymbol(symbol: string): void {
     if (this.destroyed || symbol === this.symbol) return;
     if (this.feed) { this.feed.unsubscribe([this.symbol]); }
-    this.symbol = symbol; this.loading.clear(); this.failed.clear();
+    this.symbol = symbol; this.loading.clear(); this.failed.clear(); this.loaded.clear();
     const e = new Engine(symbol, { maxBars: this.opts.maxBars, gapPolicy: this.opts.gapPolicy, clock: this.now });
     (this as { engine: Engine }).engine = e; this.localAnn.clear(); this.remoteList = [];
     this.store = e.stores[this.tf]; this.sf.store = this.of.store = this.store; this.lastDropped = 0; this.view = initView(0); this.gutterChars = 6;

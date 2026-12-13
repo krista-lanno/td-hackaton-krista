@@ -21,7 +21,7 @@ export class MockFeed implements FeedAdapter {
   private tickCbs = new Set<(t: Tick) => void>();
   private statusCbs = new Set<(s: StatusEvent) => void>();
   private subs = new Set<string>();
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null; private startTimer: ReturnType<typeof setTimeout> | null = null; private closed = false;
   private last = new Map<string, number>();
   private readonly syms = new Map<string, MockSymbol>();
   private readonly now: () => number;
@@ -44,13 +44,15 @@ export class MockFeed implements FeedAdapter {
 
   connect(): void {
     this.emitStatus('connecting');
-    setTimeout(() => { this.emitStatus('live'); if (!this.timer) this.timer = setInterval(() => this.pump(), this.tickMs); }, 0);
+    if (this.closed) return;
+    if (this.startTimer) clearTimeout(this.startTimer);
+    this.startTimer = setTimeout(() => { this.startTimer = null; if (this.closed) return; this.emitStatus('live'); if (!this.timer) this.timer = setInterval(() => this.pump(), this.tickMs); }, 0);
   }
   subscribe(symbols: string[]): void { const n = this.now(); for (const s of symbols) if (this.syms.has(s)) { this.subs.add(s); this.last.set(s, Math.floor(n / 1000)); } }
   unsubscribe(symbols: string[]): void { for (const s of symbols) { this.subs.delete(s); this.last.delete(s); } }
   onTick(cb: (t: Tick) => void): () => void { this.tickCbs.add(cb); return () => this.tickCbs.delete(cb); }
   onStatus(cb: (s: StatusEvent) => void): () => void { this.statusCbs.add(cb); return () => this.statusCbs.delete(cb); }
-  close(): void { if (this.timer) clearInterval(this.timer); this.timer = null; this.emitStatus('closed'); this.tickCbs.clear(); this.statusCbs.clear(); this.subs.clear(); }
+  close(): void { this.closed = true; if (this.startTimer) clearTimeout(this.startTimer); this.startTimer = null; if (this.timer) clearInterval(this.timer); this.timer = null; this.emitStatus('closed'); this.tickCbs.clear(); this.statusCbs.clear(); this.subs.clear(); }
 
   private pump(): void {
     const nowSec = Math.floor(this.now() / 1000);

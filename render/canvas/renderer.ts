@@ -159,11 +159,15 @@ export class CanvasRenderer {
     const { store: s, theme: t } = f, i = f.legend.index;
     if (!f.legend.show || i < 0 || i >= s.length) return;
     const o = s.open(i), h = s.high(i), l = s.low(i), c = s.close(i), up = c >= o, d = f.decimals + 1;
-    let x = 10; const y = 16; ctx.textAlign = 'left';
-    for (const [k, v] of [['O', o], ['H', h], ['L', l], ['C', c]] as const) { ctx.fillStyle = t.textMuted; ctx.fillText(k, x, y); x += 10; ctx.fillStyle = t.text; const txt = formatPrice(v, d); ctx.fillText(txt, x, y); x += ctx.measureText(txt).width + 10; }
+    // Narrow plots: the status pill owns the top-right corner, so the legend drops below it and wraps to two rows.
+    const narrow = f.layout.plotW < 560; let x = 10, y = narrow ? 52 : 16, n = 0; ctx.textAlign = 'left';
+    // Halo in the background colour keeps the legend readable over candles (it is an overlay, not a panel).
+    const fillText = ctx.fillText.bind(ctx); ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = t.bg;
+    const halo = (txt: string, tx: number, ty: number) => { ctx.strokeText(txt, tx, ty); fillText(txt, tx, ty); };
+    for (const [k, v] of [['O', o], ['H', h], ['L', l], ['C', c]] as const) { if (narrow && n++ === 2) { x = 10; y += 16; } ctx.fillStyle = t.textMuted; halo(k, x, y); x += 10; ctx.fillStyle = t.text; const txt = formatPrice(v, d); halo(txt, x, y); x += ctx.measureText(txt).width + 10; }
     arrow(ctx, x + 4, y, 4, up, up ? t.upText : t.downText); x += 14;
-    ctx.fillStyle = up ? t.upText : t.downText; ctx.fillText(formatPct(o !== 0 ? ((c - o) / o) * 100 : 0), x, y); x += 64;
-    if (s.volume(i) > 0) { ctx.fillStyle = t.textMuted; ctx.fillText(`V ${Math.round(s.volume(i))}`, x, y); }
+    ctx.fillStyle = up ? t.upText : t.downText; halo(formatPct(o !== 0 ? ((c - o) / o) * 100 : 0), x, y); x += 64;
+    if (s.volume(i) > 0) { ctx.fillStyle = t.textMuted; halo(`V ${Math.round(s.volume(i))}`, x, y); }
   }
 
   private annotations(ctx: CanvasRenderingContext2D, f: OverlayFrame): void {
