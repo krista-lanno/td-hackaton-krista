@@ -142,13 +142,21 @@ export class Hub {
     const e = this.engines.get(symbol); if (!e || !e.annotations.remove(id)) return false;
     this.broadcast(symbol, { type: 'annotation', op: 'remove', symbol, id }); return true;
   }
+  /** Browser-originated removal: only human annotations. Agent annotations are managed with the bearer token over REST. */
+  removeHumanAnnotation(symbol: string, id: string): boolean {
+    const a = this.engines.get(symbol)?.annotations.list().find((x) => x.id === id);
+    return !!a && a.source.type === 'human' && this.removeAnnotation(symbol, id);
+  }
   /** Human-originated annotation from a browser (validated, forced source=human). */
   humanAnnotation(symbol: string, body: unknown): Annotation | null {
     const v = validateAnnotation(body, { type: 'human', name: 'you' }); if (!v.ok) return null;
     const a = this.addAnnotation(symbol, v.value);
     if (a && a.kind === 'measure') {
-      const m = a.meta ?? {};
-      this.events.emit('user_measured', { symbol, summary: `The user measured ${symbol}: ${a.label || 'a range'}. Their selection runs ${isoTime(a.t1)} to ${isoTime(a.t2 ?? a.t1)}.`, data: { annotation_id: a.id, t1: isoTime(a.t1), p1: a.p1, t2: isoTime(a.t2 ?? a.t1), p2: a.p2 ?? a.p1, label: a.label, ...m } });
+      // Anyone can open a WebSocket, so nothing free-form from the browser may reach an agent as text: only finite numbers from meta
+      // go through, and the label/summary are rebuilt here from those numbers instead of echoing the client's string.
+      const nums: Record<string, number> = {}; for (const [k, v] of Object.entries(a.meta ?? {})) if (typeof v === 'number') nums[k] = v;
+      const label = typeof nums.change_pct === 'number' && typeof nums.bars === 'number' ? `${nums.change_pct >= 0 ? '+' : ''}${nums.change_pct.toFixed(2)}% over ${nums.bars} bars` : 'a range';
+      this.events.emit('user_measured', { symbol, summary: `The user measured ${symbol}: ${label}. Their selection runs ${isoTime(a.t1)} to ${isoTime(a.t2 ?? a.t1)}.`, data: { ...nums, annotation_id: a.id, t1: isoTime(a.t1), p1: a.p1, t2: isoTime(a.t2 ?? a.t1), p2: a.p2 ?? a.p1, label } });
     }
     return a;
   }

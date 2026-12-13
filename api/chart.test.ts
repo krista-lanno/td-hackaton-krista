@@ -58,3 +58,17 @@ describe('state while a timeframe loads (regression: lone candle shown as "ready
     chart.destroy();
   });
 });
+
+describe('reconnect backfill keeps the user zoom (regression)', () => {
+  it('setHistory(..., backfill) while following live does not reset bar spacing', async () => {
+    const now = Math.floor(Date.now() / 60_000) * 60_000, mk = (n: number): Bar[] => Array.from({ length: n }, (_, i) => ({ t: now - (n - 1 - i) * 60_000, o: 1, h: 2, l: 0.5, c: 1.5, v: 1, first: now, last: now }));
+    const chart = createChart(document.getElementById('c')!, { symbol: 'X', timeframe: '1m', theme: T } as never);
+    chart.setHistory('1m', mk(100));
+    const view = (chart as unknown as { view: { barSpacing: number; followLive: boolean } });
+    (chart as unknown as { zoom(f: number, x: number): void }).zoom(3, 300);
+    const zoomed = view.view.barSpacing; expect(zoomed).toBeGreaterThan(8);
+    chart.setHistory('1m', mk(100).slice(-5), true);
+    expect(view.view.barSpacing).toBe(zoomed); expect(view.view.followLive).toBe(true);
+    chart.destroy();
+  });
+});

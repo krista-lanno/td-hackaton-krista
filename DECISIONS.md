@@ -92,3 +92,8 @@
 - **Chose:** default SYMBOLS is BTC/USD, EUR/USD, USD/JPY, AAPL, QQQ.
 - **Rejected:** keeping ETH/BTC with a "no ticks" label.
 - **Why:** the vendor accepts the subscription (healthz shows it subscribed, not refused) but never sends a price event for that pair on this plan, so the picker showed a permanently stale symbol that reads as a bug in front of the judges. If the plan changes, set SYMBOLS to add it back.
+
+## 52. WebSocket write hardening and zoom-safe backfill
+- **Chose:** the WebSocket refuses a cross-site `Origin` (own host and `WS_ALLOWED_ORIGINS` pass; clients that send no Origin still connect, which this cannot stop). A socket can only remove human annotations; agent ones need the bearer token over REST. `user_measured` is rebuilt on the server from numeric meta only, so no free text typed into a socket reaches an agent. A reconnect backfill keeps the user's zoom (it used to reset bar spacing to 8 on every drop).
+- **Rejected:** a token in the browser (it would leak) and per-connection ownership of annotations (a reload would orphan a person's own notes).
+- **Still open:** the fault endpoint accepts `ms:1` (the one-at-a-time guard then lasts 1 ms), keys its rate limit on the leftmost `X-Forwarded-For`, and every drop triggers a REST backfill; a backfill cannot correct the close of the bar where the outage began (REST bars carry `last` = bar start).

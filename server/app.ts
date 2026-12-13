@@ -6,7 +6,7 @@ import { Hub, type ClientConn } from './hub';
 import { handleApi } from './api';
 import { TIMEFRAMES, type Timeframe } from '../core/types';
 
-export interface AppOptions { hub: Hub; staticRoot: string; writeToken?: string; debugFaults?: boolean; /** Booleans and counts only, never values. Shown on /healthz so a misconfigured deploy is obvious. */ health?: () => Record<string, unknown>; now?: () => number; log?: (m: string) => void }
+export interface AppOptions { hub: Hub; staticRoot: string; writeToken?: string; debugFaults?: boolean; /** Extra origins (e.g. https://partner.example) allowed to open the WebSocket besides the page's own host. */ allowedOrigins?: string[]; /** Booleans and counts only, never values. Shown on /healthz so a misconfigured deploy is obvious. */ health?: () => Record<string, unknown>; now?: () => number; log?: (m: string) => void }
 export interface App { server: Server; wss: WebSocketServer; listen(port: number, host: string): Promise<number>; close(): Promise<void> }
 
 const MIME: Record<string, string> = {
@@ -41,7 +41,11 @@ export function createApp(o: AppOptions): App {
     } catch (e) { log(`http error: ${(e as Error).message}`); if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":{"code":"internal","message":"Internal error"}}'); }
   });
 
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+  const wss = new WebSocketServer({
+    server, path: '/ws', maxPayload: 16 * 1024,
+    // Cross-site pages must not be able to drive a visitor's socket. Browsers always send Origin; non-browser tools may omit it, which this cannot (and does not claim to) stop.
+    verifyClient: ({ origin, req }: { origin: string; req: { headers: { host?: string } } }) => { if (!origin) return true; if ((o.allowedOrigins ?? []).includes(origin)) return true; try { return new URL(origin).host === req.headers.host; } catch { return false; } },
+  });
   const alive = new WeakSet<WebSocket>();
   const ping = setInterval(() => { for (const ws of wss.clients) { if (!alive.has(ws)) { ws.terminate(); continue; } alive.delete(ws); ws.ping(); } }, 25_000);
   wss.on('connection', (ws) => {
@@ -58,7 +62,7 @@ export function createApp(o: AppOptions): App {
         case 'sub': if (!o.hub.subscribe(conn, symbol)) conn.send({ type: 'error', code: 'unknown_symbol', symbol }); break;
         case 'unsub': conn.subs.delete(symbol); break;
         case 'annotate': if (o.hub.engines.has(symbol) && !o.hub.humanAnnotation(symbol, m.annotation)) conn.send({ type: 'error', code: 'invalid_annotation' }); break;
-        case 'remove_annotation': if (typeof m.id === 'string') o.hub.removeAnnotation(symbol, m.id); break;
+        case 'remove_annotation': if (typeof m.id === 'string') o.hub.removeHumanAnnotation(symbol, m.id); break;
         case 'view': {
           const tf = m.tf as Timeframe, c = m.crosshair as { t?: unknown; price?: unknown } | null | undefined;
           if (!o.hub.engines.has(symbol) || !TIMEFRAMES.includes(tf) || !Number.isFinite(num(m.fromT)) || !Number.isFinite(num(m.toT))) break;

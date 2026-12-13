@@ -123,7 +123,9 @@ export class Chart {
     if (!isBackfill) this.loaded.add(`${this.symbol}|${tf}`);
     if (tf !== this.tf) return;
     const len = this.store.length;
-    this.view = anchor !== null ? clampView({ ...this.view, rightEdge: indexAtTime(this.store, anchor) + 0.5 }, len, this.layout.plotW) : (this.view.followLive || len === bars.length ? initView(len) : this.view);
+    this.lastDropped = this.store.dropped;
+    // A backfill (reconnect) must keep the user's zoom: only a first load resets the view to the default spacing.
+    this.view = anchor !== null ? clampView({ ...this.view, rightEdge: indexAtTime(this.store, anchor) + 0.5 }, len, this.layout.plotW) : isBackfill ? onDataChanged(this.view, len, this.layout.plotW) : (this.view.followLive || len === bars.length ? initView(len) : this.view);
     this.loading.delete(`${this.symbol}|${tf}`); this.failed.delete(`${this.symbol}|${tf}`); this.setStateForData(); this.markAll();
   }
   push(tick: Tick): void {
