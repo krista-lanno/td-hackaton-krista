@@ -2,7 +2,7 @@ import { Aggregator, type TickResult } from './aggregator';
 import { AnnotationStore } from './annotations';
 import { DEFAULT_GAP_POLICY, IntegrityLog, classifyGap, type ClassifiedGap, type FeedStatusLike, type GapPolicy } from './integrity';
 import { SeriesStore } from './series';
-import { TF_MS, TIMEFRAMES, type Bar, type Tick, type Timeframe } from './types';
+import { SRC_BACKFILL, SRC_HISTORY, TF_MS, TIMEFRAMES, type Bar, type Tick, type Timeframe } from './types';
 
 export interface EngineOptions { maxBars?: number; gapPolicy?: GapPolicy; clock?: () => number }
 export interface EnginePush { duplicate: boolean; outOfOrder: boolean; results: Array<{ tf: Timeframe } & TickResult> }
@@ -33,7 +33,7 @@ export class Engine {
   /** Merge history/backfill bars (REST). Bars without first/last get their bucket start. */
   setHistory(tf: Timeframe, bars: Array<Omit<Bar, 'first' | 'last'> & Partial<Bar>>, isBackfill = false): void {
     const s = this.stores[tf];
-    for (const b of bars) s.upsert({ ...b, first: b.first ?? b.t, last: b.last ?? b.t } as Bar, false);
+    for (const b of bars) s.upsert({ ...b, first: b.first ?? b.t, last: b.last ?? b.t } as Bar, false, isBackfill ? SRC_BACKFILL : SRC_HISTORY);
     if (isBackfill) this.integrity.record('backfill', bars.length ? bars[bars.length - 1].t : 0, this.clock(), tf);
     this.version++;
   }

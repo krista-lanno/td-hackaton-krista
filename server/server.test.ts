@@ -23,6 +23,8 @@ describe('http', () => {
     const c = await get('/api/candles?symbol=SIM:BTC/USD&timeframe=1m&limit=30'); expect(c.status).toBe(200); expect(c.body.count).toBe(30); expect(c.body.candles[0].time < c.body.candles[29].time).toBe(true); expect(c.body.candles[0].time).toMatch(/Z$/);
     const st = await get('/api/stats?symbol=SIM:BTC/USD&timeframe=5m&bars=20'); expect(st.status).toBe(200); expect(st.body.summary).toContain('SIM:BTC/USD'); expect(st.body.integrity.feed_state).toBeDefined(); expect(['up', 'down', 'flat']).toContain(st.body.trend);
     expect((await get('/api/integrity?symbol=SIM:BTC/USD')).body.missing_gap_count).toBe(0);
+    expect(c.body.candles[0].provenance).toMatchObject({ source: expect.stringMatching(/history|live|backfill/), confidence: expect.stringMatching(/normal|reduced/), patched: expect.any(Boolean) });
+    expect(st.body.provenance.note).toBeTruthy();
   });
   it('consistent validation errors', async () => {
     expect((await get('/api/candles')).body.error).toMatchObject({ code: 'missing_parameter', field: 'symbol' });

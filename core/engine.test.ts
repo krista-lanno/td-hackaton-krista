@@ -141,3 +141,13 @@ describe('annotations', () => {
     expect(validateAnnotation({ kind: 'note', t1: 1, p1: 1 }).ok).toBe(true);
   });
 });
+
+import { provenanceLine } from './format';
+describe('provenanceLine', () => {
+  const base = { source: 'live' as const, ticks: 3, firstTick: Date.UTC(2026, 0, 5, 14, 3, 7), lastTick: Date.UTC(2026, 0, 5, 14, 3, 58), lateTicks: 0, duplicates: 0, patched: false, backfilled: false, confidence: 'normal' as const };
+  it('describes live, history and reduced-confidence bars in words, not just colour', () => {
+    expect(provenanceLine(base, UTC)).toBe('live · 3 ticks 14:03:07-14:03:58');
+    expect(provenanceLine({ ...base, source: 'history', ticks: 0, firstTick: null, lastTick: null }, UTC)).toBe('history · REST candle, no live ticks');
+    expect(provenanceLine({ ...base, lateTicks: 1, duplicates: 2, patched: true, confidence: 'reduced' }, UTC)).toBe('live · 3 ticks 14:03:07-14:03:58 · 1 late · 2 dup · patched · reduced confidence');
+  });
+});

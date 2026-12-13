@@ -7,6 +7,8 @@ import { rangeStats } from '../core/stats';
 import { isoTime, formatDuration, formatPct } from '../core/format';
 import { validateAnnotation, type Annotation } from '../core/annotations';
 import type { Engine } from '../core/engine';
+import type { SeriesStore } from '../core/series';
+import type { Provenance } from '../core/types';
 import { staleMsFor } from '../core/integrity';
 
 export interface ApiCtx { hub: Hub; writeToken?: string; now: () => number; debugFaults?: boolean }
@@ -40,6 +42,12 @@ export function baseUrlOf(req: IncomingMessage): string {
 }
 const apiAnn = (a: Annotation) => ({ id: a.id, kind: a.kind, source: a.source, label: a.label, t1: isoTime(a.t1), p1: a.p1, ...(a.t2 !== undefined ? { t2: isoTime(a.t2), p2: a.p2 } : {}), created_at: isoTime(a.createdAt) });
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
+const apiProv = (p: Provenance) => ({ source: p.source, ticks: p.ticks, first_tick: p.firstTick === null ? null : isoTime(p.firstTick), last_tick: p.lastTick === null ? null : isoTime(p.lastTick), late_ticks: p.lateTicks, duplicates: p.duplicates, patched: p.patched, backfilled: p.backfilled, confidence: p.confidence });
+function provSummary(s: SeriesStore, i0: number, i1: number) {
+  let live = 0, history = 0, backfill = 0, patched = 0, reduced = 0;
+  for (let i = i0; i <= i1; i++) { const p = s.provenance(i); if (p.source === 'live') live++; else if (p.source === 'backfill') backfill++; else history++; if (p.patched) patched++; if (p.confidence === 'reduced') reduced++; }
+  return { live_bars: live, history_bars: history, backfill_bars: backfill, patched_bars: patched, reduced_confidence_bars: reduced, note: reduced ? `${reduced} bar(s) in this window were patched, backfilled or had late ticks: treat their values with lower confidence.` : 'All bars in this window are normal confidence.' };
+}
 
 function integritySummary(e: Engine, tf: Timeframe, i0: number, i1: number, now: number) {
   const c = e.integrity.counters, st = e.integrity.state(now, staleMsFor(e.symbol)), last = e.integrity.lastTickAt;
@@ -147,7 +155,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
       const bars: number[][] = []; for (let i = i0; i <= i1; i++) bars.push([s.time(i), s.open(i), s.high(i), s.low(i), s.close(i), s.volume(i)]);
       send(res, 200, { symbol: e.symbol, tf, bars }); return true;
     }
-    const candles = []; for (let i = i0; i <= i1; i++) candles.push({ time: isoTime(s.time(i)), open: s.open(i), high: s.high(i), low: s.low(i), close: s.close(i), volume: s.volume(i) });
+    const candles = []; for (let i = i0; i <= i1; i++) candles.push({ time: isoTime(s.time(i)), open: s.open(i), high: s.high(i), low: s.low(i), close: s.close(i), volume: s.volume(i), provenance: apiProv(s.provenance(i)) });
     const st = n ? rangeStats(s, i0, i1) : null;
     send(res, 200, {
       symbol: e.symbol, timeframe: tf, units: { price: 'quote currency', time: 'ISO 8601 UTC, bucket start', volume: 'as reported by source, 0 if none' }, count: n, candles,
@@ -167,7 +175,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
       symbol: e.symbol, timeframe: tf, window: { bars: st.bars, from: isoTime(st.fromT), to: isoTime(st.toT) },
       price: { open: st.open, close: st.close, change: r4(st.change), change_pct: r4(st.changePct), high: st.high, low: st.low, range_pct: r4(st.rangePct) },
       volatility_pct_per_bar: r4(st.volatilityPct), trend: st.trend, fitted_change_pct: r4(st.fittedChangePct),
-      last_tick: lt ? { price: lt.price, time: isoTime(lt.ts) } : null, integrity: integ,
+      last_tick: lt ? { price: lt.price, time: isoTime(lt.ts) } : null, integrity: integ, provenance: provSummary(s, i0, i1),
       summary: `${e.symbol} ${tf}: ${formatPct(st.changePct)} over the last ${st.bars} bars (${formatDuration(st.toT - st.fromT + s.tfMs)}), range ${st.low} to ${st.high}, trend ${st.trend}, volatility ${r4(st.volatilityPct)}% per bar. ${integrityText(integ)}`,
     });
     return true;

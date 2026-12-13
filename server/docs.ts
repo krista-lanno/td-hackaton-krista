@@ -26,8 +26,9 @@ export function openapi(baseUrl: string) {
       schemas: {
         Error: { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message'], properties: { code: { type: 'string', example: 'invalid_parameter' }, message: { type: 'string' }, field: { type: 'string' } } } } },
         Symbols: { type: 'object', properties: { symbols: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, kind: { type: 'string', enum: ['live', 'simulated'] }, feed_status: { type: 'string' }, last_price: { type: ['number', 'null'] }, last_tick_time: { type: ['string', 'null'], format: 'date-time' } } } }, timeframes: { type: 'array', items: { type: 'string' } }, summary: { type: 'string' } } },
-        Candles: { type: 'object', properties: { symbol: { type: 'string' }, timeframe: { type: 'string' }, units: { type: 'object' }, count: { type: 'integer' }, candles: { type: 'array', items: { type: 'object', properties: { time: { type: 'string', format: 'date-time', description: 'Bucket start (UTC)' }, open: { type: 'number' }, high: { type: 'number' }, low: { type: 'number' }, close: { type: 'number' }, volume: { type: 'number', description: '0 when the source has no volume' } } } }, summary: { type: 'string' } } },
+        Candles: { type: 'object', properties: { symbol: { type: 'string' }, timeframe: { type: 'string' }, units: { type: 'object' }, count: { type: 'integer' }, candles: { type: 'array', items: { type: 'object', properties: { time: { type: 'string', format: 'date-time', description: 'Bucket start (UTC)' }, open: { type: 'number' }, high: { type: 'number' }, low: { type: 'number' }, close: { type: 'number' }, volume: { type: 'number', description: '0 when the source has no volume' }, provenance: { $ref: '#/components/schemas/Provenance' } } } }, summary: { type: 'string' } } },
         Stats: { type: 'object', description: 'See example in /llms.txt. volatility_pct_per_bar is the standard deviation of per-bar log returns of closes in percent.' },
+        Provenance: { type: 'object', description: 'Where this bar came from and how much to trust it. Treat confidence "reduced" bars (patched, backfilled, or with late ticks) with lower confidence.', properties: { source: { type: 'string', enum: ['history', 'live', 'backfill'], description: 'Origin of the most recent data merged into the bar. history = REST candles, live = streamed ticks, backfill = REST candles merged after a reconnect to fill a window the stream missed.' }, ticks: { type: 'integer', description: 'Live ticks merged into the bar (0 for pure history bars).' }, first_tick: { type: ['string', 'null'], format: 'date-time' }, last_tick: { type: ['string', 'null'], format: 'date-time' }, late_ticks: { type: 'integer' }, duplicates: { type: 'integer', description: 'Exact duplicate ticks dropped for this bar.' }, patched: { type: 'boolean', description: 'The bar was modified after it had closed.' }, backfilled: { type: 'boolean' }, confidence: { type: 'string', enum: ['normal', 'reduced'] } } },
         Integrity: { type: 'object' }, View: { type: 'object' }, Annotations: { type: 'object' }, Annotation: { type: 'object' },
         AnnotationInput: { type: 'object', required: ['symbol', 'kind', 't1', 'p1', 'source'], properties: { symbol: { type: 'string' }, kind: { type: 'string', enum: ['line', 'zone', 'note'] }, t1: { type: 'string', format: 'date-time' }, p1: { type: 'number', description: 'Price at t1 (zone: first price bound)' }, t2: { type: 'string', format: 'date-time', description: 'Required for line and zone' }, p2: { type: 'number', description: 'Required for line and zone (zone: second price bound)' }, label: { type: 'string', maxLength: 200 }, source: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 40, example: 'my-agent' } } } } },
       },
@@ -43,11 +44,17 @@ OpenAPI: ${baseUrl}/openapi.json
 
 ## Read (no auth)
 - GET ${baseUrl}/api/symbols : symbols, feed kind (live | simulated), last price
-- GET ${baseUrl}/api/candles?symbol=BTC/USD&timeframe=1m&limit=100 : OHLCV candles (optional from/to ISO). Oldest first.
+- GET ${baseUrl}/api/candles?symbol=BTC/USD&timeframe=1m&limit=100 : OHLCV candles (optional from/to ISO). Oldest first. Every candle carries a 'provenance' object (see Data confidence).
 - GET ${baseUrl}/api/stats?symbol=BTC/USD&timeframe=1m&bars=60 : change %, high/low, volatility, trend, feed integrity, and a plain-language "summary"
 - GET ${baseUrl}/api/integrity?symbol=BTC/USD&timeframe=1m : gaps (missing vs market closure), duplicates dropped, out-of-order, late patches, reconnect windows
 - GET ${baseUrl}/api/view : what the human is looking at now (symbol, timeframe, visible time range, crosshair)
 - GET ${baseUrl}/api/annotations?symbol=BTC/USD
+
+## Data confidence (read this before drawing conclusions)
+Each candle has 'provenance': 'source' (history | live | backfill), 'ticks' (live ticks merged), 'first_tick'/'last_tick', 'late_ticks', 'duplicates', 'patched', 'backfilled', and 'confidence' ("normal" | "reduced").
+- Treat bars with confidence "reduced" (patched after they closed, filled in by a backfill, or containing late ticks) with LOWER CONFIDENCE: their high/low/close may still change or may be approximations.
+- The last candle is still forming. A bar with ticks = 0 comes from REST history only.
+- /api/stats returns 'provenance.reduced_confidence_bars' for its window so you can see at a glance how much of it to trust.
 
 ## Write (Authorization: Bearer <token>)
 - POST ${baseUrl}/api/annotations  {"symbol":"BTC/USD","kind":"zone","t1":"2026-01-05T10:00:00Z","p1":91000,"t2":"2026-01-05T11:00:00Z","p2":91500,"label":"support","source":{"name":"my-agent"}}

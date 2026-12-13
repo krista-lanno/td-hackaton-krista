@@ -1,4 +1,4 @@
-import { formatDuration, formatPct, formatPrice, formatTime } from '../../core/format';
+import { formatDuration, formatPct, formatPrice, formatTime, provenanceLine } from '../../core/format';
 import { indexAtTime, xOfIndex } from '../../core/time-scale';
 import { priceToY } from '../../core/price-scale';
 import type { OverlayFrame, StaticFrame, Layout } from '../frame';
@@ -169,6 +169,12 @@ export class CanvasRenderer {
     arrow(ctx, x + 4, y, 4, up, up ? t.upText : t.downText); x += 14;
     ctx.fillStyle = up ? t.upText : t.downText; halo(formatPct(o !== 0 ? ((c - o) / o) * 100 : 0), x, y); x += 64;
     if (s.volume(i) > 0) { ctx.fillStyle = t.textMuted; halo(`V ${Math.round(s.volume(i))}`, x, y); }
+    // Provenance row, on hover only: where this bar came from and whether to trust it.
+    if (f.crosshair.active) {
+      const p = s.provenance(i), line = provenanceLine(p, f.tz), reduced = p.confidence === 'reduced'; y += 16; x = 10;
+      if (reduced) { ctx.fillStyle = t.warnLine; halo('!', x, y); x += 12; }
+      ctx.fillStyle = reduced ? t.text : t.textMuted; halo(line, x, y);
+    }
   }
 
   private annotations(ctx: CanvasRenderingContext2D, f: OverlayFrame): void {
