@@ -16,7 +16,8 @@ export function mountDebug(o: DebugOptions): () => void {
 <section><h3>Resources alive now (whole page)</h3><dl id="p-res"></dl></section>
 <section><h3>Mount / destroy</h3><button type="button" id="p-stress" class="prove-btn">Mount / destroy x50</button><div id="p-result" role="status" aria-live="polite"></div></section>
 </div>`;
-  document.body.append(root);
+  (document.querySelector('.app') ?? document.body).append(root); // in the page flow, so it can never sit on top of the controls
+  if (matchMedia('(max-width: 800px)').matches) { root.classList.add('collapsed'); }
   const $ = (id: string) => root.querySelector<HTMLElement>('#' + id)!;
   const row = (k: string, v: string, cls = '') => `<div class="${cls}"><dt>${k}</dt><dd>${v}</dd></div>`;
 
@@ -67,6 +68,7 @@ export function mountDebug(o: DebugOptions): () => void {
   };
   $('p-stress').addEventListener('click', () => void stress());
   const min = root.querySelector<HTMLButtonElement>('.prove-min')!; min.addEventListener('click', () => { const c = root.classList.toggle('collapsed'); min.setAttribute('aria-expanded', String(!c)); min.textContent = c ? '+' : '–'; min.setAttribute('aria-label', c ? 'Expand panel' : 'Collapse panel'); });
+  if (root.classList.contains('collapsed')) { min.textContent = '+'; min.setAttribute('aria-expanded', 'false'); min.setAttribute('aria-label', 'Expand panel'); }
   (window as unknown as { __chart?: Chart; __probe?: Probe; __stress?: () => Promise<void> }).__chart = chart; (window as unknown as { __probe?: Probe }).__probe = probe; (window as unknown as { __proveStop?: () => void }).__proveStop = () => real.clearInterval(timer); // benchmarks stop the sampler so it does not reset the max (window as unknown as { __stress?: () => Promise<void> }).__stress = stress;
   return () => { alive = false; real.caf(rafId); real.clearInterval(timer); root.remove(); };
 }
