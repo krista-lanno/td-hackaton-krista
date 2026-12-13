@@ -10,7 +10,7 @@ const PORT = Number(env.PORT) || 8080, HOST = '0.0.0.0';
 const log = (m: string) => console.log(`[${new Date().toISOString()}] ${m}`);
 const key = env.TWELVEDATA_API_KEY?.trim();
 // Trial symbols from the Twelve Data docs (Basic/Grow plans stream only these, max 8). Override with SYMBOLS=...
-const liveSymbols = (env.SYMBOLS ?? 'BTC/USD,ETH/BTC,EUR/USD,USD/JPY,AAPL,QQQ').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 8);
+const liveSymbols = (env.SYMBOLS ?? 'BTC/USD,EUR/USD,USD/JPY,AAPL,QQQ').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 8);
 
 const groups: FeedGroup[] = [];
 if (key && env.FEED !== 'mock') groups.push({ id: 'td', kind: 'live', symbols: liveSymbols, feed: new TwelveDataFeed({ apiKey: key, creditsPerMin: Number(env.TD_CREDITS_PER_MIN) || 8 }) });

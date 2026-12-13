@@ -87,3 +87,8 @@
 - **Chose:** a global guard in POST /api/debug/fault: while a drop or skip is running, another one gets 429 `fault_in_progress` with the seconds left. Duplicate, out_of_order, late_patch and burst stay unguarded.
 - **Rejected:** per-IP only limiting (12/min) and per-viewer faults.
 - **Why:** the faults act upstream of the hub, so one judge pressing Skip freezes the stream for every other viewer for ~2 minutes. Per-viewer faults would mean the agent API and the browser disagree, which is the opposite of the demo point.
+
+## 51. ETH/BTC removed from the default symbol list
+- **Chose:** default SYMBOLS is BTC/USD, EUR/USD, USD/JPY, AAPL, QQQ.
+- **Rejected:** keeping ETH/BTC with a "no ticks" label.
+- **Why:** the vendor accepts the subscription (healthz shows it subscribed, not refused) but never sends a price event for that pair on this plan, so the picker showed a permanently stale symbol that reads as a bug in front of the judges. If the plan changes, set SYMBOLS to add it back.
