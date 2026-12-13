@@ -32,8 +32,14 @@ export class Engine {
 
   /** Merge history/backfill bars (REST). Bars without first/last get their bucket start. */
   setHistory(tf: Timeframe, bars: Array<Omit<Bar, 'first' | 'last'> & Partial<Bar>>, isBackfill = false): void {
-    const s = this.stores[tf];
-    for (const b of bars) s.upsert({ ...b, first: b.first ?? b.t, last: b.last ?? b.t } as Bar, false, isBackfill ? SRC_BACKFILL : SRC_HISTORY);
+    const s = this.stores[tf], now = this.clock();
+    for (const b of bars) {
+      // REST bars have no tick times, so `last` defaults to the bucket start and could never beat a live tick: a backfill could not correct the close of the
+      // bar where an outage began. A backfilled bar whose bucket has ended is final, so it is stamped with the bucket's last millisecond and its close wins.
+      // A bar that is still forming keeps `last` = t (REST's partial close must not override newer live ticks). Initial history keeps the old behaviour.
+      const closed = isBackfill && b.t + s.tfMs <= now && (b.last === undefined || b.last === b.t);
+      s.upsert({ ...b, first: b.first ?? b.t, last: closed ? b.t + s.tfMs - 1 : b.last ?? b.t } as Bar, false, isBackfill ? SRC_BACKFILL : SRC_HISTORY);
+    }
     if (isBackfill) this.integrity.record('backfill', bars.length ? bars[bars.length - 1].t : 0, this.clock(), tf);
     this.version++;
   }

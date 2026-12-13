@@ -151,3 +151,23 @@ describe('provenanceLine', () => {
     expect(provenanceLine({ ...base, lateTicks: 1, duplicates: 2, patched: true, confidence: 'reduced' }, UTC)).toBe('live · 3 ticks 14:03:07-14:03:58 · 1 late · 2 dup · patched · reduced confidence');
   });
 });
+
+describe('reconnect backfill corrects the bar where the outage began (regression)', () => {
+  const M = 60_000, T0 = Math.floor(Date.UTC(2026, 0, 5, 10, 0, 0) / M) * M;
+  const mk = (now: number) => { const e = new Engine('X', { clock: () => now }); return e; };
+  it('a closed bar takes the REST close, high and low even though live ticks already set a later close', () => {
+    const e = mk(T0 + 5 * M); e.push({ symbol: 'X', ts: T0 + 20_000, price: 101 }); e.push({ symbol: 'X', ts: T0 + 25_000, price: 101.5 }); // socket drops here
+    e.setHistory('1m', [{ t: T0, o: 100, h: 106, l: 99, c: 105, v: 0 }], true);
+    const s = e.stores['1m']; expect([s.open(0), s.high(0), s.low(0), s.close(0)]).toEqual([100, 106, 99, 105]);
+    expect(s.provenance(0).backfilled).toBe(true); expect(s.provenance(0).confidence).toBe('reduced');
+  });
+  it('the still-forming bar keeps its newer live close (REST close is partial)', () => {
+    const e = mk(T0 + 30_000); e.push({ symbol: 'X', ts: T0 + 20_000, price: 101 });
+    e.setHistory('1m', [{ t: T0, o: 100, h: 106, l: 99, c: 105, v: 0 }], true);
+    expect(e.stores['1m'].close(0)).toBe(101);
+  });
+  it('a live tick that arrives after the backfill, from inside that bucket, does not undo the final close', () => {
+    const e = mk(T0 + 5 * M); e.setHistory('1m', [{ t: T0, o: 100, h: 106, l: 99, c: 105, v: 0 }], true);
+    e.push({ symbol: 'X', ts: T0 + 30_000, price: 103 }); expect(e.stores['1m'].close(0)).toBe(105);
+  });
+});
