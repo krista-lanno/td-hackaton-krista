@@ -30,6 +30,8 @@ export class Hub {
   readonly status = new Map<string, StatusEvent>();
   readonly lastTick = new Map<string, { price: number; ts: number }>();
   readonly events: EventBus;
+  /** Fault injection guard: a drop or skip silences the stream for everyone, so only one may run at a time. */
+  faultBusyUntil = 0; faultBusyWhat = '';
   private sweeper: ReturnType<typeof setInterval> | null = null;
   private loaded = new Map<string, Promise<void>>();
   private windowStart = new Map<string, number>();

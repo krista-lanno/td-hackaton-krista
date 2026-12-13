@@ -49,7 +49,7 @@ export const skinC: Skin = {
 
   annLabel(c, f, a, agent, lx, ly) {
     const { theme: t, layout: l } = f; c.font = NM; c.textBaseline = 'middle';
-    const s = agent ? `${a.source.name}${a.label ? ' · ' + a.label : ''}` : a.label || a.kind, w = Math.ceil(tw(c, s)) + 26, x = Math.min(lx, l.plotW - w - 2);
+    const s = agent ? `agent · ${a.source.name}${a.label ? ' · ' + a.label : ''}` : a.label || a.kind, w = Math.ceil(tw(c, s)) + 26, x = Math.min(lx, l.plotW - w - 2);
     c.globalAlpha = 0.94; c.fillStyle = t.bg; rrect(c, x, ly - 10, w, 20, 3); c.fill(); c.globalAlpha = 1; c.strokeStyle = t.border; c.lineWidth = 1; c.stroke();
     if (agent) { c.fillStyle = t.accent; c.fillRect(x + 7, ly - 4, 8, 8); c.strokeStyle = t.text; c.globalAlpha = 0.5; c.strokeRect(x + 7.5, ly - 3.5, 7, 7); c.globalAlpha = 1; } else dot(c, x + 11, ly, t.humanLine, 4);
     tx(c, s, x + 21, ly + 0.5, t.text); c.font = N;

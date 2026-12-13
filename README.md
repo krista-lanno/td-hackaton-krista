@@ -55,7 +55,7 @@ Agents do not have to poll. `GET /api/agent/events` is a Server-Sent Events stre
 
 Open `/demo?debug`. The panel shows, live: display frames per second against frames the chart actually painted (an idle chart sleeps, about 95 percent of display frames are skipped), bars per draw, draw time, JS heap, and the number of live timers, rAF callbacks, listeners, sockets and observers. **Mount / destroy x50** mounts and destroys 50 charts (each with its own server socket) and reports the before/after counts, which must be identical, plus how many of the 50 destroyed charts the garbage collector actually freed and the exact memory at 10 and 50 cycles (`measureUserAgentSpecificMemory`; the server isolates `?debug` pages for this, and the run takes about 25 s).
 
-The fault buttons on `/demo` act on the **real** stream: the server injects the fault into the feed it relays (`POST /api/debug/fault`), so every browser and every agent sees the same thing.
+The fault buttons on `/demo` act on the **real** stream: the server injects the fault into the feed it relays (`POST /api/debug/fault`), so every browser and every agent sees the same thing. Because a drop or skip silences the stream for everyone, only one of those runs at a time (a second one gets `429 fault_in_progress`), and all faults are capped at 12 per minute per client.
 
 ## What the feed-integrity overlay shows
 

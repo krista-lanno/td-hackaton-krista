@@ -119,12 +119,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
     const g = hub.groupOf.get(symbol); if (!g?.faults) { fail(res, 404, 'unknown_symbol', `Unknown symbol "${symbol.slice(0, 40)}"`, 'symbol'); return true; }
     const f = g.faults, tfMs = TF_MS[(TIMEFRAMES.includes(body.timeframe as Timeframe) ? body.timeframe : '1m') as Timeframe], last = hub.lastTick.get(symbol);
     const ms = Math.min(Math.max(Number(body.ms) || 0, 0), 180_000); let detail = '';
+    if ((action === 'drop' || action === 'skip') && now < hub.faultBusyUntil) { const left = Math.ceil((hub.faultBusyUntil - now) / 1000); fail(res, 429, 'fault_in_progress', `A ${hub.faultBusyWhat} is already running on the shared stream (about ${left} s left). One at a time, so nobody's demo is frozen twice.`, undefined, { 'retry-after': String(left) }); return true; }
     switch (action) {
-      case 'drop': { const d = Math.min(ms || 4000, 15_000); f.dropConnection(d); detail = `connection dropped for ${d} ms, REST backfill follows on reconnect`; break; }
+      case 'drop': { const d = Math.min(ms || 4000, 15_000); f.dropConnection(d); hub.faultBusyUntil = now + d; hub.faultBusyWhat = 'connection drop'; detail = `connection dropped for ${d} ms, REST backfill follows on reconnect`; break; }
       case 'duplicate': f.duplicateBurst(12); detail = 'last 12 ticks re-delivered'; break;
       case 'out_of_order': f.outOfOrderBurst(6); detail = 'next 6 ticks will arrive reversed'; break;
       case 'late_patch': { if (!last) { fail(res, 409, 'no_data', 'No tick seen yet for this symbol'); return true; } f.latePatch(symbol, +(last.price * 1.0006).toPrecision(8), 3 * 60_000); detail = 'a tick stamped 3 minutes ago was delivered'; break; }
-      case 'skip': { const d = Math.min(ms || tfMs * 2 + 5000, 180_000); f.skipInterval(d); detail = `delivery silently stopped for ${d} ms (no reconnect, no backfill)`; break; }
+      case 'skip': { const d = Math.min(ms || tfMs * 2 + 5000, 180_000); f.skipInterval(d); hub.faultBusyUntil = now + d; hub.faultBusyWhat = 'skipped interval'; detail = `delivery silently stopped for ${d} ms (no reconnect, no backfill)`; break; }
       case 'burst': f.burst(50, 3); detail = 'message rate x50 for 3 s'; break;
     }
     ctx.hub.noteFault?.(symbol, action, detail);
