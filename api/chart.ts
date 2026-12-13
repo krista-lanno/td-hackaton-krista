@@ -2,7 +2,7 @@ import { Engine } from '../core/engine';
 import { AnnotationStore, validateAnnotation, type Annotation, type AnnotationInput } from '../core/annotations';
 import { crosshairAt, NO_CROSSHAIR, type Crosshair } from '../core/crosshair';
 import { decimalsForStep, formatDuration, formatPrice, UTC, type TzOffset } from '../core/format';
-import { gapPolicyFor, staleMsFor, type GapPolicy } from '../core/integrity';
+import { gapPolicyFor, staleMsFor, weekendLikely, type GapPolicy } from '../core/integrity';
 import { rangeStats } from '../core/stats';
 import { measure as measureRange, type MeasureResult } from '../core/measure';
 import { fitRange, makePriceScale, niceTicks, yToPrice } from '../core/price-scale';
@@ -289,11 +289,13 @@ export class Chart {
     this.ui.setMessage(this.stateMsg);
   }
   private staleMs(): number { const o = this.opts.staleMs; return typeof o === 'function' ? o(this.symbol) : o ?? staleMsFor(this.symbol); }
-  private conn() { return this.engine.integrity.state(this.now(), this.staleMs()); }
+  private conn() { return this.engine.integrity.state(this.now(), this.staleMs(), this.engine.gapPolicy.sessions); }
   private updatePill(): void {
     const st = this.conn(), last = this.engine.integrity.lastTickAt, age = last === null ? null : (this.now() - last) / 1000;
     const ageTxt = age === null ? '' : age < 90 ? `${age.toFixed(age < 10 ? 1 : 0)}s` : formatDuration(age * 1000);
-    const text = st === 'live' ? `Live · ${ageTxt}` : st === 'stale' ? `Stale · last tick ${ageTxt} ago` : st === 'reconnecting' ? 'Reconnecting…' : st === 'connecting' ? 'Connecting…' : st === 'error' ? 'Feed error' : 'Closed';
+    const lastBar = this.store.length ? formatDuration(Math.max(0, this.now() - this.store.time(this.store.length - 1))) : '', closed = this.engine.gapPolicy.sessions === 'heuristic' && weekendLikely(this.now());
+    const quiet = `${closed ? 'Market likely closed' : 'Quiet'} · ${age === null ? (lastBar ? `last bar ${lastBar} ago` : 'no ticks yet') : `last tick ${ageTxt} ago`}`;
+    const text = st === 'quiet' ? quiet : st === 'live' ? `Live · ${ageTxt}` : st === 'stale' && age === null ? 'Stale · no ticks received' : st === 'stale' ? `Stale · last tick ${ageTxt} ago` : st === 'reconnecting' ? 'Reconnecting…' : st === 'connecting' ? 'Connecting…' : st === 'error' ? 'Feed error' : 'Closed';
     this.ui.setPill(st, text, this.reduced); this.updateChip(); this.ui.layout(this.layout.plotW); this.emit('status', { state: st, text });
   }
   private chipKey = '';

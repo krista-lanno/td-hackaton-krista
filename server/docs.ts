@@ -57,6 +57,9 @@ Event types: bar_closed (previous bar is final, with provenance), gap_detected (
 Every event is {id, type, time, symbol, timeframe, summary, data}; "summary" is one plain sentence. Resume with the Last-Event-ID header or ?since=ID (last 500 events replayed).
 Example: curl -N "${baseUrl}/api/agent/events?types=user_measured"
 
+## Feed states
+feed_state / feed_status is one of: live, stale, quiet, reconnecting, connecting, closed, error. "stale" means a symbol that should tick (crypto) has gone silent: a problem. "quiet" means the connection is healthy but this symbol is not trading right now (FX or equities off hours, weekends): normal, not a fault. Judge a quiet symbol by last_tick_age_seconds and the last candle, not by the state alone.
+
 ## Data confidence (read this before drawing conclusions)
 Each candle has 'provenance': 'source' (history | live | backfill), 'ticks' (live ticks merged), 'first_tick'/'last_tick', 'late_ticks', 'duplicates', 'patched', 'backfilled', and 'confidence' ("normal" | "reduced").
 - Treat bars with confidence "reduced" (patched after they closed, filled in by a backfill, or containing late ticks) with LOWER CONFIDENCE: their high/low/close may still change or may be approximations.

@@ -36,13 +36,29 @@ export function classifyGap(g: Gap, tfMs: number, p: GapPolicy): ClassifiedGap {
 export function staleMsFor(symbol: string): number { return symbol.startsWith('SIM:') ? 5000 : 20_000; }
 
 export interface FeedStatusLike { status: string; at: number; detail?: string }
-export type ConnectionState = 'live' | 'stale' | 'reconnecting' | 'connecting' | 'closed' | 'error';
-export function connectionState(status: FeedStatusLike | null, lastTickAt: number | null, now: number, staleMs = 5000): ConnectionState {
+export type ConnectionState = 'live' | 'stale' | 'quiet' | 'reconnecting' | 'connecting' | 'closed' | 'error';
+/** How long a freshly live feed may take to deliver its first tick before we stop saying "connecting". */
+export const FIRST_TICK_GRACE_MS = 6000;
+/** A symbol with sessions (FX, equities) that has been silent this long outside a weekend is reported stale, not just quiet. */
+export const QUIET_LIMIT_MS = 10 * 60_000;
+/** Coarse and documented as such: Saturday and Sunday (UTC) are treated as "market likely closed" for symbols that have sessions. */
+export const weekendLikely = (t: number): boolean => { const d = new Date(t).getUTCDay(); return d === 0 || d === 6; };
+/**
+ * The pill's state. Connected and healthy but silent is NOT "connecting": for always-open symbols (crypto, simulator) that silence is a problem
+ * ("stale"); for symbols with sessions (FX, equities) it is normal off hours ("quiet"), which is neither a warning nor a fault.
+ */
+export function connectionState(status: FeedStatusLike | null, lastTickAt: number | null, now: number, staleMs = 5000, sessions: GapPolicy['sessions'] = 'always-open'): ConnectionState {
   if (!status) return 'connecting';
   const s = status.status;
   if (s === 'reconnecting' || s === 'connecting' || s === 'closed' || s === 'error') return s;
-  if (lastTickAt === null) return 'connecting';
-  return now - lastTickAt > staleMs ? 'stale' : 'live';
+  if (lastTickAt === null) {
+    const up = now - status.at;
+    if (sessions === 'heuristic') return up < FIRST_TICK_GRACE_MS ? 'connecting' : 'quiet';
+    return up < Math.max(FIRST_TICK_GRACE_MS, staleMs) ? 'connecting' : 'stale';
+  }
+  const age = now - lastTickAt;
+  if (age <= staleMs) return 'live';
+  return sessions === 'heuristic' && (weekendLikely(now) || age < QUIET_LIMIT_MS) ? 'quiet' : 'stale';
 }
 
 /** Ring-buffered integrity bookkeeping. The renderer reads it, the agent API serialises summary(). */
@@ -79,5 +95,5 @@ export class IntegrityLog {
   }
   /** Events with at >= sinceAt, oldest first. */
   recent(sinceAt: number): IntegrityEvent[] { return this.ring.filter((e) => e.at >= sinceAt).sort((a, b) => a.at - b.at); }
-  state(now: number, staleMs?: number): ConnectionState { return connectionState(this.lastStatus, this.lastTickAt, now, staleMs); }
+  state(now: number, staleMs?: number, sessions?: GapPolicy['sessions']): ConnectionState { return connectionState(this.lastStatus, this.lastTickAt, now, staleMs, sessions); }
 }

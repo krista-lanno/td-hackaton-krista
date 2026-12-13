@@ -11,6 +11,7 @@ const CSS = `
 .tdc-ui .pill{position:absolute;top:8px;display:flex;align-items:center;gap:7px;white-space:nowrap;color:var(--tdc-muted)}
 .tdc-ui .dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--tdc-live)}
 .tdc-ui .pill[data-state=connecting] .dot{background:transparent;box-shadow:inset 0 0 0 1.5px var(--tdc-muted)}
+.tdc-ui .pill[data-state=quiet] .dot{background:transparent;box-shadow:inset 0 0 0 1.5px var(--tdc-muted);border-radius:2px}
 .tdc-ui .pill[data-state=bad]{color:var(--tdc-text)}
 .tdc-ui .pill[data-state=bad] .dot{width:8px;height:8px;border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%);background:var(--tdc-warnLine)}
 .tdc-ui .chip{position:absolute;top:30px;display:none;white-space:nowrap;padding:0 0 2px;line-height:1.2;color:var(--tdc-text);border-bottom:1px dotted var(--tdc-warnLine);font-variant-numeric:tabular-nums}
@@ -87,7 +88,7 @@ export class Ui {
     this.pill.dataset.state = bad ? 'bad' : state; this.pillText.textContent = text;
     if (state === 'live' && !reducedMotion && this.dot.animate) { if (!this.pulse) this.pulse = this.dot.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 2000, iterations: Infinity }); }
     else if (this.pulse) { this.pulse.cancel(); this.pulse = null; }
-    const spoken = state; if (spoken !== this.lastAnnounced) { this.lastAnnounced = spoken; this.live.textContent = state === 'live' ? 'Feed live' : state === 'stale' ? 'Feed stale, no recent ticks' : state === 'reconnecting' ? 'Feed disconnected, reconnecting' : state === 'connecting' ? 'Connecting to feed' : 'Feed closed'; }
+    const spoken = state; if (spoken !== this.lastAnnounced) { this.lastAnnounced = spoken; this.live.textContent = state === 'live' ? 'Feed live' : state === 'stale' ? 'Feed stale, no recent ticks' : state === 'quiet' ? 'Feed connected, this symbol is quiet' : state === 'reconnecting' ? 'Feed disconnected, reconnecting' : state === 'connecting' ? 'Connecting to feed' : 'Feed closed'; }
   }
   showJump(v: boolean): void { this.jump.style.display = v ? '' : 'none'; }
   showMeasureBar(v: boolean): void { this.bar.style.display = v ? 'flex' : 'none'; }
