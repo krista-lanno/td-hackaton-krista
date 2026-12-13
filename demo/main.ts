@@ -87,12 +87,28 @@ if (location.pathname.replace(/\/$/, '') === '/demo' || q.has('harness')) {
   $('harness').hidden = false;
   const frame = $('frame'); let sizeStep = 0;
   const note = $('harness-note');
+  // Duplicates and out-of-order ticks are dropped on the server before any chart sees them, so the canvas stays unchanged by design.
+  // To make the click visibly do something, report what the server's integrity log counted because of it.
+  const counters: Array<[string, string]> = [['duplicates_dropped', 'duplicates dropped'], ['out_of_order', 'out-of-order'], ['late_patches', 'late patches'], ['reconnects', 'reconnects'], ['backfills', 'backfills'], ['missing_gap_count', 'missing gaps']];
+  const integrity = async (): Promise<Record<string, number> | null> => {
+    try { const r = await fetch(`/api/integrity?symbol=${encodeURIComponent(curSymbol)}&timeframe=${curTf}`); return r.ok ? await r.json() as Record<string, number> : null; } catch { return null; }
+  };
   const fault = async (action: string): Promise<void> => {
+    note.textContent = 'sending…'; note.classList.remove('bad');
+    const before = await integrity();
     try {
       const r = await fetch('/api/debug/fault', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, symbol: curSymbol, timeframe: curTf }) });
       const j = await r.json().catch(() => null) as { detail?: string; error?: { message?: string } } | null;
-      note.textContent = r.ok ? (j?.detail ?? 'done') : (j?.error?.message ?? `failed (${r.status})`);
-    } catch { note.textContent = 'could not reach the server'; }
+      note.classList.toggle('bad', !r.ok);
+      if (!r.ok) { note.textContent = j?.error?.message ?? `failed (${r.status})`; return; }
+      note.textContent = j?.detail ?? 'done';
+      await new Promise((res) => setTimeout(res, 800));
+      const after = await integrity();
+      if (before && after) {
+        const d = counters.map(([k, label]) => [label, (after[k] ?? 0) - (before[k] ?? 0), after[k] ?? 0] as const).filter((x) => x[1] > 0).map(([label, n, tot]) => `+${n} ${label} (${tot} total)`);
+        if (d.length) note.textContent = `${j?.detail ?? 'done'}. Server integrity log: ${d.join(', ')}`;
+      }
+    } catch { note.classList.add('bad'); note.textContent = 'could not reach the server'; }
   };
   $('harness').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
