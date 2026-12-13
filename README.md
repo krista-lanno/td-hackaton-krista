@@ -1,1 +1,65 @@
-# td-hackaton-krista
+# Live chart, from scratch
+
+A small canvas charting library (TypeScript, no chart dependencies, no framework) plus a server that lets AI agents read the same market data and annotate the human's chart. Live demo: https://td-hackaton-krista-production.up.railway.app (the harness with the fault buttons is at `/demo`).
+
+## Quickstart
+
+```ts
+import { createChart, MockFeed } from './api/index';
+import theme from './demo/theme.json';                       // or pass your own Theme object
+const chart = createChart(document.getElementById('chart')!, { symbol: 'EUR/USD', timeframe: '1m', theme: theme.themes.dark, feed: new MockFeed() });
+// later: chart.destroy();
+```
+
+That is the whole thing: history loads, live ticks apply, and `destroy()` removes every listener, frame, timer and socket. See `examples/vanilla.html` for the same in a plain HTML page.
+
+Run it: `npm i && npm run dev` (frontend on :5173, proxies to the server) and `npm run dev:server`, or `npm run build && npm start` (what Railway runs).
+
+## API
+
+`createChart(container, options)` returns a `Chart`.
+
+| Call | What it does |
+| --- | --- |
+| `setHistory(tf, bars)` | Replace/merge history for a timeframe. Order of bars does not matter, duplicates merge. |
+| `push(tick)` | Apply one live tick `{symbol, ts, price, volume?}`. Late, duplicate and out-of-order ticks are handled and counted. |
+| `setTimeframe(tf)` / `setSymbol(s)` | Switch. History is fetched once per symbol and timeframe. |
+| `setTheme(theme)` | Plain object of colours, no colours live in render code. |
+| `resize()` | Also automatic through a ResizeObserver. |
+| `getSnapshot()` | What the chart currently shows, as plain data (this is what the agent API serves). |
+| `addAnnotation(a)` / `removeAnnotation(id)` / `setAnnotations(list)` | Human or agent annotations. |
+| `on(evt, fn)` / `off(evt, fn)` | `view`, `crosshair`, `status`, `timeframe`, `measure`, `annotate`, `annotation:remove`, `error`. |
+| `destroy()` | Idempotent. Removes listeners, rAF loop, timers, observers, DOM, and closes the feed it was given. |
+
+Options: `symbol`, `timeframe`, `theme`, `feed` (a `FeedAdapter`), `loader` (custom history source), `gapPolicy`, `maxBars` (default 20,000 per timeframe), `touchAction` (`'none'` default, `'pan-y'` for embedding in scrolling pages), `remoteAnnotations`, `tzOffset`.
+
+Input: wheel / pinch to zoom, drag to pan, hover or long-press for the crosshair, shift-drag (or long-press then drag on touch) to measure, double-click or double-tap to reset, `Esc` cancels a measure, `End` jumps to live, arrow keys and `+`/`-` work, `1`..`5` switch timeframe.
+
+### Feed adapters
+
+`FeedAdapter` is a small interface (`connect`, `subscribe`, `onTick`, `onStatus`, `history`, `close`). Included: `MockFeed` (deterministic, no network), `FaultInjector` (wraps any feed: drop, duplicate, reorder, late patch, skipped interval, message burst), `ServerFeed` (browser to our server), `TwelveDataFeed` (server side only, holds the API key).
+
+## Agent API
+
+The server keeps one upstream connection to Twelve Data, runs the same core as the browser, and exposes it over REST: `/api/symbols`, `/api/candles`, `/api/stats`, `/api/integrity`, `/api/view` (what the human is looking at), `/api/annotations` (agents POST, with a bearer token from `API_WRITE_TOKEN`; reads are open). Machine-readable docs: `/openapi.json` and `/llms.txt`. Agent annotations show up live on the human's chart as a blue chip labelled `agent` with the source name.
+
+## What the feed-integrity overlay shows
+
+Missing intervals are hatched (market closures are drawn differently from real gaps), late patches flash, a counter tracks duplicates dropped, reconnect windows are marked, the forming bar is drawn outlined and translucent, and a status pill says Live / Stale / Reconnecting / Offline. Nothing is colour-only.
+
+## Honest limits (client side)
+
+- Raw bars are held in typed arrays inside the chart instance, not in globals or DOM nodes. Memory is capped per timeframe (`maxBars`, default 20,000); older bars are dropped from the front and the view adjusts.
+- Rendering only touches the visible range. Below about 2.5 px per bar candles are decimated to one column per pixel, so a very zoomed-out view shows envelopes, not individual candles.
+- The index-based time axis means weekends and closures take no space. Time inside a gap is interpolated, so the x position of a point inside a hole is approximate.
+- History is fetched 1000 bars at a time per timeframe. Panning back beyond what was loaded does not yet fetch older data.
+- Twelve Data sends no per-tick volume (only day volume), so volume is 0 for real symbols and the volume readout is hidden. Simulated symbols have volume.
+- Canvas is not selectable text. A visually hidden `aria-live` region announces status changes, and the chart is keyboard operable, but there is no per-candle screen reader navigation.
+- Plan limits are real: on a Basic plan only the trial symbols stream (8 symbols, 1 connection) and REST is 8 credits per minute. The server caches history, single-flights requests and never makes per-client upstream calls.
+- Tested in Chromium. Safari and Firefox are untested here.
+
+## Tests
+
+`npm test` (vitest): core (series, aggregation, scales, gaps, measure), adapters, server API, theme contrast and colour-blind checks (`npm run check:contrast`), and a `destroy()` leak test that counts listeners, frames, timers, sockets and observers before and after.
+
+See `DECISIONS.md` (what was chosen, rejected, why), `PLAN.md`, `PORTING.md`, `DEMO.md`.
