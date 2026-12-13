@@ -91,6 +91,7 @@ export class TwelveDataFeed implements FeedAdapter {
     try { m = JSON.parse(raw); } catch { return; }
     if (m.event === 'price') {
       const price = Number(m.price), ts = Number(m.timestamp);
+      this.noteRaw(m, ts);
       if (!(price > 0) || !Number.isFinite(ts) || typeof m.symbol !== 'string') return;
       const vol = Number(m.volume ?? 0);
       const t: Tick = { symbol: m.symbol, ts: ts < 1e11 ? ts * 1000 : ts, price, volume: Number.isFinite(vol) ? vol : 0 };
@@ -99,6 +100,15 @@ export class TwelveDataFeed implements FeedAdapter {
       const names = (m.fails as Array<{ symbol?: string }>).map((f) => f.symbol).filter(Boolean).join(',');
       this.emit({ status: 'live', at: this.o.now(), detail: `subscribe failed: ${names}` });
     }
+  }
+
+  private rawCount = 0; private rawRecent: Array<{ symbol: string; timestamp: unknown; at: number }> = [];
+  private noteRaw(m: Record<string, unknown>, ts: number): void { this.rawCount++; this.rawRecent.push({ symbol: String(m.symbol), timestamp: ts, at: this.o.now() }); if (this.rawRecent.length > 40) this.rawRecent.shift(); }
+  /** Market data only, never credentials: lets a deploy be checked from outside (is upstream timestamp resolution 1 s or coarser?). */
+  debug(): Record<string, unknown> {
+    const by = new Map<string, Array<{ timestamp: unknown; at: number }>>(); for (const r of this.rawRecent) { const a = by.get(r.symbol) ?? []; a.push(r); by.set(r.symbol, a); }
+    const per: Record<string, unknown> = {}; for (const [k, a] of by) per[k] = { events: a.length, distinctTimestamps: new Set(a.map((x) => x.timestamp)).size, lastTimestamp: a[a.length - 1].timestamp, lastTimestampLagMs: a[a.length - 1].at - Number(a[a.length - 1].timestamp) * (Number(a[a.length - 1].timestamp) < 1e11 ? 1000 : 1) };
+    return { priceEvents: this.rawCount, recent: per };
   }
 
   subscribe(symbols: string[]): void { const fresh = symbols.filter((s) => !this.subs.has(s)); fresh.forEach((s) => this.subs.add(s)); if (fresh.length) this.sendSub(fresh); }

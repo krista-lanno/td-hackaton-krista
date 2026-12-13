@@ -6,7 +6,7 @@ import { Hub, type ClientConn } from './hub';
 import { handleApi } from './api';
 import { TIMEFRAMES, type Timeframe } from '../core/types';
 
-export interface AppOptions { hub: Hub; staticRoot: string; writeToken?: string; /** Booleans and counts only, never values. Shown on /healthz so a misconfigured deploy is obvious. */ health?: () => Record<string, boolean | number | string>; now?: () => number; log?: (m: string) => void }
+export interface AppOptions { hub: Hub; staticRoot: string; writeToken?: string; /** Booleans and counts only, never values. Shown on /healthz so a misconfigured deploy is obvious. */ health?: () => Record<string, unknown>; now?: () => number; log?: (m: string) => void }
 export interface App { server: Server; wss: WebSocketServer; listen(port: number, host: string): Promise<number>; close(): Promise<void> }
 
 const MIME: Record<string, string> = {
