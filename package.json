@@ -13,7 +13,8 @@
     "dev:server": "npm run build:server && node dist/server/index.js",
     "test": "vitest run",
     "fixtures": "esbuild core/fixtures/generate.ts --bundle --platform=node --format=esm --outfile=dist/gen-fixtures.mjs && node dist/gen-fixtures.mjs",
-    "check:contrast": "node scripts/contrast.mjs"
+    "check:contrast": "node scripts/contrast.mjs",
+    "build:lib": "esbuild api/index.ts --bundle --format=esm --target=es2022 --minify --outfile=dist/lib/chart.esm.js && esbuild api/index.ts --bundle --format=iife --global-name=LiveChart --target=es2022 --minify --outfile=dist/lib/chart.iife.js"
   },
   "dependencies": {
     "ws": "^8.18.0"

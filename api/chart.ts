@@ -282,7 +282,9 @@ export class Chart {
   private annotationList(): Annotation[] { return this.remoteAnn ? this.remoteList : this.localAnn.list().concat(this.remoteList); }
   private setStateForData(): void {
     const key = `${this.symbol}|${this.tf}`;
-    if (this.store.length > 0) this.stateMsg = null;
+    // A timeframe whose history has not arrived yet is not "ready" just because live ticks already made one forming bar in it: that showed a lone candle.
+    const pending = !this.loaded.has(key);
+    if (this.store.length > 0 && !(pending && (this.loading.has(key) || this.failed.has(key)))) this.stateMsg = null;
     else if (this.failed.has(key)) this.stateMsg = { kind: 'error', text: `Couldn't load ${this.symbol} ${this.tf} history.`, retry: () => void this.load(this.tf) };
     else if (this.loading.has(key)) this.stateMsg = { kind: 'loading', text: `Loading ${this.symbol} ${this.tf}...` };
     else this.stateMsg = { kind: 'empty', text: 'No data yet. Waiting for the first ticks.' };

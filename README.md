@@ -13,6 +13,8 @@ const chart = createChart(document.getElementById('chart')!, { symbol: 'EUR/USD'
 
 That is the whole thing: history loads, live ticks apply, and `destroy()` removes every listener, frame, timer and socket. See `examples/vanilla.html` for the same in a plain HTML page.
 
+No bundler on the consumer side? `npm run build:lib` writes `dist/lib/chart.esm.js` and `dist/lib/chart.iife.js` (global `LiveChart`, about 22 KB gzipped, MockFeed included). A plain `<script src="chart.iife.js">` page can call `LiveChart.createChart(el, { symbol, timeframe, theme })` and then drive it with `setHistory`, `push`, `resize` and `destroy` alone, with no feed object at all.
+
 Run it: `npm i && npm run dev` (frontend on :5173, proxies to the server) and `npm run dev:server`, or `npm run build && npm start` (what Railway runs).
 
 ## API
@@ -63,6 +65,7 @@ Missing intervals are hatched (market closures are drawn differently from real g
 
 ## Honest limits (client side)
 
+- What cannot be protected client-side: anything the chart draws, the user can read. DevTools, a heap snapshot, the WebSocket frames and the public `/api/*` reads all expose the bars, and `chart.engine` is a public property. Client code cannot enforce a data licence or stop scraping, and this repo does not pretend to. What is protected is on the server: the vendor key and the write token live only in host env vars (neither string appears in `dist/client`), there is one upstream connection however many browsers connect, reads are rate limited (240 per minute per IP), writes need the bearer token, and history is cached so no browser can spend vendor credits. The fault endpoint is deliberately unauthenticated in the demo (bounded, see above); set `DEBUG_FAULTS=0` to remove it. `?debug` additionally puts the chart on `window.__chart`; the product view puts nothing on `window`.
 - Raw bars are held in typed arrays inside the chart instance, not in globals or DOM nodes. Memory is capped per timeframe (`maxBars`, default 20,000); older bars are dropped from the front and the view adjusts.
 - Rendering only touches the visible range. Below about 2.5 px per bar candles are decimated to one column per pixel, so a very zoomed-out view shows envelopes, not individual candles.
 - The index-based time axis means weekends and closures take no space. Time inside a gap is interpolated, so the x position of a point inside a hole is approximate.

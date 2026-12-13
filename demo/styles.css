@@ -31,6 +31,7 @@ select.control:hover { box-shadow: inset 0 0 0 1px var(--text); }
 .frame.mobile { width: 390px; max-width: 100%; max-height: 740px; box-shadow: 0 0 0 1px var(--border); border-radius: var(--radius); overflow: hidden; align-self: center; height: 100%; }
 .chart { width: 100%; height: 100%; overflow: hidden; }
 .harness { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding-top: var(--s1); }
+.harness[hidden] { display: none; } /* display:flex above beats the UA [hidden] rule, which showed the fault buttons on the product route */
 .harness-title { font-size: 12px; color: var(--muted); margin-right: var(--s2); }
 .harness button { font-size: 12px; min-height: 44px; }
 .harness button[aria-pressed="true"] { background: var(--accent); color: var(--accentText); box-shadow: none; }

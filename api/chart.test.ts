@@ -34,3 +34,27 @@ describe('chart history loading', () => {
     chart.destroy();
   });
 });
+
+describe('state while a timeframe loads (regression: lone candle shown as "ready")', () => {
+  const bars = (): Bar[] => { const now = Math.floor(Date.now() / 300_000) * 300_000; return Array.from({ length: 60 }, (_, i) => ({ t: now - (59 - i) * 300_000, o: 1, h: 2, l: 0.5, c: 1.5, v: 1, first: now, last: now })); };
+  it('says loading (not ready) until history arrives, even though a live tick already made a forming bar', async () => {
+    let release!: (b: Bar[]) => void;
+    const loader = (_s: string, tf: Timeframe): Promise<Bar[]> => (tf === '5m' ? new Promise((r) => { release = r; }) : Promise.resolve(bars()));
+    const chart = createChart(document.getElementById('c')!, { symbol: 'X', timeframe: '1m', theme: T, loader } as never);
+    await new Promise((r) => setTimeout(r, 10));
+    chart.push(tick(Date.now(), 100)); chart.setTimeframe('5m');
+    expect(chart.getSnapshot().bars).toBe(1);
+    expect(chart.getSnapshot().state).toBe('loading');
+    release(bars()); await new Promise((r) => setTimeout(r, 10));
+    expect(chart.getSnapshot().state).toBe('ready'); expect(chart.getSnapshot().bars).toBeGreaterThan(50);
+    chart.destroy();
+  });
+  it('says error (with retry) when that history fails, instead of showing the lone candle', async () => {
+    const loader = (_s: string, tf: Timeframe): Promise<Bar[]> => (tf === '5m' ? Promise.reject(new Error('boom')) : Promise.resolve(bars()));
+    const chart = createChart(document.getElementById('c')!, { symbol: 'X', timeframe: '1m', theme: T, loader } as never);
+    chart.on('error', () => {}); await new Promise((r) => setTimeout(r, 10));
+    chart.push(tick(Date.now(), 100)); chart.setTimeframe('5m'); await new Promise((r) => setTimeout(r, 10));
+    expect(chart.getSnapshot().state).toBe('error');
+    chart.destroy();
+  });
+});

@@ -77,6 +77,20 @@ describe('destroy() leaves nothing behind', () => {
     expect(() => chart.push({ symbol: 'SIM:X', ts: 1, price: 1 })).not.toThrow(); // inert after destroy
   });
 
+  it('destroy while a touch long-press is pending leaves no timer behind (regression)', async () => {
+    const el = document.getElementById('c')!; const base = probe.snapshot();
+    const chart = createChart(el, { symbol: 'SIM:X', timeframe: '1m', theme: T, feed: new MockFeed({ symbols: [{ symbol: 'SIM:X', start: 100, vol: 1 }] }) });
+    await sleep(60);
+    const cv = el.querySelectorAll('canvas'); const overlay = cv[cv.length - 1] as HTMLElement;
+    const PE = (globalThis as Any).PointerEvent ?? (globalThis as Any).MouseEvent;
+    const ev = new PE('pointerdown', { bubbles: true, clientX: 50, clientY: 50, button: 0 }); Object.defineProperty(ev, 'pointerType', { value: 'touch' }); Object.defineProperty(ev, 'pointerId', { value: 7 });
+    const armed = probe.snapshot().timeouts; overlay.dispatchEvent(ev);
+    expect(probe.snapshot().timeouts).toBeGreaterThan(armed); // the 450 ms long-press timer is armed
+    chart.destroy();
+    expect(probe.snapshot()).toEqual(base);
+    const fired = probe.fired; await sleep(600); expect(probe.fired).toBe(fired); // it must not fire after destroy
+  });
+
   it('destroy right after create (connect() still pending) does not start a ticker later', async () => {
     const base = probe.snapshot();
     const chart = createChart(document.getElementById('c')!, { symbol: 'SIM:X', timeframe: '1m', theme: T, feed: new MockFeed({ symbols: [{ symbol: 'SIM:X', start: 100, vol: 1 }] }) });

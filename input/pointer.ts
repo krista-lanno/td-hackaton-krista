@@ -25,6 +25,7 @@ export function attachInput(el: HTMLElement, h: InputHandlers, signal: AbortSign
   let last = { x: 0, y: 0 }, start = { x: 0, y: 0 }, pinchDist = 0, pinchMid = { x: 0, y: 0 };
   let timer: ReturnType<typeof setTimeout> | null = null, lastTap = { t: 0, x: 0, y: 0 }, usedPointer = false, moved = false;
   const clearTimer = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
+  signal.addEventListener('abort', clearTimer, { once: true }); // destroy() during a touch long-press must not leave the 450 ms timer behind
   const pos = (e: PointerEvent) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const on = <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void, passive = true) => el.addEventListener(type, fn as EventListener, { signal, passive });
 
